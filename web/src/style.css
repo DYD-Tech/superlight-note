@@ -1,32 +1,77 @@
+/*
+ * Notion 风格皮肤。色值与排版摘自 DYD-Tech/superlight-notion：
+ * - src/index.css 的 light/dark token、240px 侧栏、45px 顶栏、树行 30px；
+ * - react-notion-x 8.0.8 src/styles.css 的正文规格（16px/1.5、内容宽 720px、
+ *   h1 1.875em、行内代码背景 rgba(135,131,120,.15)、代码块 #f7f6f3、引用 3px 左边线）。
+ * 我们不依赖 react-notion-x 的 .notion-* 类，只在这些 div/article 上复刻数值。
+ */
+
 :root {
   color-scheme: light dark;
-  --bg: #f5f5f7;
+  --bg: #ffffff;
+  --bg-app: #fbfbfa;
+  --bg-sidebar: #f9f8f7;
   --card: #ffffff;
-  --text: #1d1d1f;
-  --muted: #6e6e73;
-  --dim: #6e6e73;
-  --line: rgba(0, 0, 0, 0.08);
-  --field: rgba(0, 0, 0, 0.04);
-  --chip: rgba(0, 0, 0, 0.06);
-  --accent: #007aff;
+  --text: #37352f;
+  --ink: #37352f;
+  --muted: rgba(55, 53, 47, 0.65);
+  --dim: rgba(55, 53, 47, 0.4);
+  --line: rgba(55, 53, 47, 0.09);
+  --hover: rgba(55, 53, 47, 0.08);
+  --field: rgba(55, 53, 47, 0.04);
+  --chip: rgba(135, 131, 120, 0.15);
+  --sb-hover: #eeeceb;
+  --sb-selected: #eeeceb;
+  --sb-text: #5f5e59;
+  --sb-label: #7d7a75;
+  --sb-icon: #8e8b86;
+  --accent: #2383e2;
+  --accent-soft: rgba(35, 131, 226, 0.12);
   --accent-text: #ffffff;
-  --ok: #1a7f37;
-  --error: #d70015;
+  --ok: #2383e2;
+  --error: #eb5757;
+  --code: #eb5757;
+  --code-bg: rgb(247, 246, 243);
+  --highlight: #fbf3db;
+  --shadow: 0 1px 3px rgba(15, 15, 15, 0.1), 0 8px 24px rgba(15, 15, 15, 0.08);
+  --sidebar: 240px;
+  --topbar-height: 45px;
+  --page-width: 720px;
+  --sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display",
+    "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --mono: SFMono-Regular, Consolas, "Liberation Mono", Menlo, Courier, monospace;
+  --page-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 2h4.6L12.5 5.4V14h-8z' fill='none' stroke='%23000' stroke-width='1.2' stroke-linejoin='round'/%3E%3Cpath d='M9 2v3.6h3.5' fill='none' stroke='%23000' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1c1e;
-    --card: #2c2c2e;
-    --text: #f5f5f7;
-    --muted: #98989d;
-    --dim: #98989d;
-    --line: rgba(255, 255, 255, 0.1);
-    --field: rgba(255, 255, 255, 0.06);
+    --bg: #191919;
+    --bg-app: #191919;
+    --bg-sidebar: #202020;
+    --card: #202020;
+    --text: rgba(255, 255, 255, 0.81);
+    --ink: rgba(255, 255, 255, 0.81);
+    --muted: rgba(255, 255, 255, 0.443);
+    --dim: rgba(255, 255, 255, 0.3);
+    --line: rgba(255, 255, 255, 0.09);
+    --hover: rgba(255, 255, 255, 0.055);
+    --field: rgba(255, 255, 255, 0.055);
     --chip: rgba(255, 255, 255, 0.08);
-    --accent: #0a84ff;
-    --ok: #30d158;
-    --error: #ff453a;
+    --sb-hover: #2c2c2c;
+    --sb-selected: #2c2c2c;
+    --sb-text: #bcbab6;
+    --sb-label: #ada9a3;
+    --sb-icon: #8e8b86;
+    --accent: #528cca;
+    --accent-soft: rgba(35, 131, 226, 0.18);
+    --ok: #528cca;
+    --error: #e03e3e;
+    --code: #ff7369;
+    --code-bg: rgba(255, 255, 255, 0.055);
+    --highlight: rgba(232, 200, 74, 0.28);
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.35);
   }
 }
 
@@ -47,143 +92,233 @@ body {
 body {
   background: var(--bg);
   color: var(--text);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-button {
-  font: inherit;
+::selection {
+  background: rgba(45, 170, 219, 0.3);
 }
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 1px;
+}
+
+.tree,
+.preview,
+.editor-host .cm-scroller,
+.result {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(55, 53, 47, 0.22) transparent;
+}
+
+/* ---------- 外壳：240px 侧栏 + 主区 ---------- */
 
 .app {
-  display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  display: flex;
   height: 100vh;
   height: 100dvh;
+  background: var(--bg);
+}
+
+.sidebar {
+  flex: 0 0 var(--sidebar);
+  width: var(--sidebar);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  color: var(--text);
 }
 
 /* ---------- 侧栏 ---------- */
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--card);
-  border-right: 1px solid var(--line);
-}
 
 .side-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 12px 10px 16px;
+  padding: 10px 8px 4px 12px;
 }
 
 .side-head h1 {
   margin: 0;
-  font-size: 15px;
+  min-width: 0;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .side-tools {
+  flex-shrink: 0;
   display: flex;
   gap: 2px;
 }
 
 .icon {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
-  color: var(--muted);
-  font-size: 16px;
+  color: var(--sb-icon);
+  font-size: 15px;
   line-height: 1;
   cursor: pointer;
 }
 
 .icon:hover {
-  background: var(--field);
-  color: var(--text);
+  background: var(--sb-hover);
+  color: var(--ink);
 }
 
 .tree {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 2px 8px 12px;
+  padding: 4px 8px 12px;
 }
 
 .tree-empty {
-  margin: 12px 8px;
+  margin: 8px 2px;
+  padding: 8px;
   font-size: 13px;
   color: var(--muted);
 }
 
 .tree-dir {
-  padding: 6px 8px 2px;
+  padding: 10px 8px 4px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+  font-weight: 500;
+  color: var(--sb-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tree-file {
   display: block;
   width: 100%;
-  padding: 5px 8px;
+  height: 30px;
+  padding: 0 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text);
-  font-size: 13px;
+  color: var(--sb-text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 30px;
   text-align: left;
-  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.tree-file::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  background-color: var(--sb-icon);
+  -webkit-mask: var(--page-icon) center / 16px 16px no-repeat;
+  mask: var(--page-icon) center / 16px 16px no-repeat;
 }
 
 .tree-file:hover {
-  background: var(--field);
+  background: var(--sb-hover);
+  color: var(--ink);
 }
 
 .tree-file[aria-current="true"] {
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  background: var(--sb-selected);
+  color: var(--ink);
+}
+
+.tree-file[aria-current="true"]::before,
+.tree-file:hover::before {
+  background-color: var(--muted);
 }
 
 .side-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px 10px 16px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
+  gap: 4px;
   min-height: 44px;
+  padding: 8px 10px 8px 14px;
+  border-top: 1px solid var(--line);
 }
 
 .side-foot .muted {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.side-foot .ghost {
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sb-label);
+  font-size: 12px;
+}
+
+.side-foot .ghost:hover {
+  background: var(--sb-hover);
+  color: var(--ink);
 }
 
 .diag {
-  padding: 0 16px 12px;
+  padding: 0 10px 10px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--sb-label);
 }
 
 .diag summary {
+  padding: 4px 6px;
+  border-radius: 4px;
   cursor: pointer;
-  padding: 4px 0;
+  list-style: none;
+}
+
+.diag summary::-webkit-details-marker {
+  display: none;
+}
+
+.diag summary:hover {
+  background: var(--sb-hover);
+  color: var(--ink);
 }
 
 .diag .muted {
-  margin: 6px 0;
+  margin: 6px;
   word-break: break-all;
 }
 
@@ -192,41 +327,48 @@ button {
   overflow: auto;
 }
 
-/* ---------- 文档区 ---------- */
+/* ---------- 主区顶栏（45px，无分隔线） ---------- */
 
 .doc {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+  background: var(--bg);
 }
 
 .doc-head {
+  flex: 0 0 var(--topbar-height);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
+  gap: 8px;
+  height: var(--topbar-height);
+  padding: 0 12px 0 16px;
+  background: var(--bg);
 }
 
 .doc-head h2 {
   flex: 1;
+  min-width: 0;
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .save-status {
+  flex-shrink: 0;
+  padding: 0 4px;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .save-status[data-kind="ok"] {
-  color: var(--ok);
+  color: var(--accent);
 }
 
 .save-status[data-kind="error"] {
@@ -234,32 +376,39 @@ button {
 }
 
 .modes {
+  flex-shrink: 0;
   display: flex;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--field);
+  gap: 2px;
 }
 
 .modes button {
-  padding: 4px 10px;
+  height: 28px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
-.modes button[aria-pressed="true"] {
-  background: var(--card);
+.modes button:hover {
+  background: var(--hover);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
+
+.modes button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- 编辑 / 预览画布 ---------- */
 
 .doc-body {
   flex: 1;
   min-height: 0;
   display: grid;
+  background: var(--bg);
 }
 
 .doc-body[data-mode="source"],
@@ -284,150 +433,338 @@ button {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .editor-host .cm-editor {
   height: 100%;
+  background: transparent;
+  color: var(--text);
+  outline: none;
 }
 
 .editor-host .cm-scroller {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  line-height: 1.7;
+  font-family: var(--sans) !important;
+  line-height: 1.65 !important;
+}
+
+.editor-host .cm-content {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 88px 48px 240px;
+  font-family: inherit !important;
+  font-size: 16px;
+  caret-color: var(--accent);
+}
+
+.editor-host .cm-gutters {
+  display: none !important;
+}
+
+.editor-host .cm-activeLine {
+  background: transparent !important;
+}
+
+.editor-host .cm-selectionBackground,
+.editor-host ::selection {
+  background: rgba(35, 131, 226, 0.2) !important;
+}
+
+/* CodeMirror 的标记装饰：对齐 Notion 的标题字号与行内样式 */
+.editor-host .cm-md-mark {
+  opacity: 0.35;
+}
+
+.editor-host .cm-md-h1 {
+  font-size: 1.875em;
+  line-height: 1.3;
+}
+
+.editor-host .cm-md-h2 {
+  font-size: 1.5em;
+  line-height: 1.3;
+}
+
+.editor-host .cm-md-h3 {
+  font-size: 1.25em;
+  line-height: 1.3;
+}
+
+.editor-host .cm-md-h4 {
+  font-size: 1.15em;
+  line-height: 1.3;
+}
+
+.editor-host .cm-md-h5,
+.editor-host .cm-md-h6 {
+  font-size: 1em;
+  line-height: 1.3;
+}
+
+.editor-host .cm-md-strong {
+  font-weight: 600;
+}
+
+.editor-host .cm-md-em {
+  font-style: italic;
+}
+
+.editor-host .cm-md-strike {
+  text-decoration: line-through !important;
+  opacity: 0.85;
+}
+
+.editor-host .cm-md-highlight {
+  background: var(--highlight);
+  border-radius: 3px;
+}
+
+.editor-host .cm-md-code {
+  font-family: var(--mono);
+  color: var(--code);
+  background: var(--chip);
+  border-radius: 4px;
+}
+
+.editor-host .cm-md-quote {
+  color: var(--text);
+  border-left: 3px solid currentColor;
+  padding-left: 14px;
+}
+
+.editor-host .cm-md-link,
+.editor-host .cm-md-wiki {
+  color: inherit !important;
+  text-decoration: underline;
+  text-decoration-color: var(--dim);
+  text-underline-offset: 2px;
+}
+
+.editor-host .cm-md-frontmatter {
+  color: var(--dim) !important;
+}
+
+.editor-host .cm-md-task {
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .doc-empty {
   margin: auto;
   padding: 24px;
   font-size: 14px;
+  color: var(--muted);
 }
 
 .conflict {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--error) 8%, transparent);
+  gap: 8px;
+  margin: 0 16px 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--error) 12%, transparent);
   font-size: 13px;
+  color: var(--error);
 }
 
 .conflict span {
   flex: 1;
 }
 
-/* ---------- 预览 ---------- */
+/* ---------- 预览：Notion 正文规格 ---------- */
 
 .preview {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 28px 32px 64px;
-  line-height: 1.7;
+  padding: 88px max(48px, calc((100% - var(--page-width)) / 2)) 240px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
 }
 
 .preview > :first-child {
   margin-top: 0;
 }
 
+.preview p {
+  margin: 3px 0;
+}
+
 .preview h1,
 .preview h2,
 .preview h3,
-.preview h4 {
-  margin: 1.4em 0 0.5em;
+.preview h4,
+.preview h5,
+.preview h6 {
+  margin: 1.1em 0 2px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
 .preview h1 {
-  font-size: 24px;
+  font-size: 1.875em;
 }
 
 .preview h2 {
-  font-size: 20px;
+  font-size: 1.5em;
 }
 
 .preview h3 {
-  font-size: 16px;
+  font-size: 1.25em;
 }
 
-.preview p,
+.preview h4 {
+  font-size: 1.15em;
+}
+
+.preview h5,
+.preview h6 {
+  font-size: 1em;
+}
+
+.preview ul,
+.preview ol {
+  margin: 3px 0;
+  padding-left: 24px;
+}
+
 .preview li {
-  font-size: 15px;
+  margin: 3px 0;
+}
+
+.preview li > p {
+  margin: 0;
+}
+
+.preview li::marker {
+  color: var(--text);
 }
 
 .preview code {
-  padding: 2px 5px;
-  border-radius: 5px;
+  padding: 0.2em 0.4em;
+  border-radius: 4px;
   background: var(--chip);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
+  color: var(--code);
+  font-family: var(--mono);
+  font-size: 85%;
 }
 
 .preview pre {
-  padding: 12px 14px;
+  margin: 6px 0;
+  padding: 16px;
   border-radius: 8px;
-  background: var(--field);
+  background: var(--code-bg);
   overflow: auto;
+  font-size: 85%;
+  line-height: 1.5;
 }
 
 .preview pre code {
   padding: 0;
   background: transparent;
+  color: inherit;
+  font-size: inherit;
 }
 
 .preview blockquote {
-  margin: 0 0 1em;
-  padding: 2px 0 2px 12px;
-  border-left: 3px solid var(--accent);
-  color: var(--muted);
+  margin: 6px 0;
+  padding: 1px 14px;
+  border-left: 3px solid currentColor;
+  color: var(--text);
+}
+
+.preview blockquote > :first-child {
+  margin-top: 0;
+}
+
+.preview blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.preview a {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--dim);
+  opacity: 0.75;
+  transition: opacity 100ms ease-in, border-color 100ms ease-in;
+}
+
+.preview a:hover {
+  opacity: 1;
+  border-bottom-color: var(--ink);
 }
 
 .preview img {
   max-width: 100%;
+  border-radius: 3px;
 }
 
 .preview table {
   border-collapse: collapse;
+  margin: 6px 0;
+  font-size: 14px;
 }
 
 .preview th,
 .preview td {
   padding: 6px 10px;
   border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.preview th {
+  background: var(--field);
+  font-weight: 500;
 }
 
 .preview hr {
+  margin: 6px 0;
   border: 0;
-  border-top: 1px solid var(--line);
-  margin: 1.8em 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.preview a {
-  color: var(--accent);
-  text-decoration: none;
+.preview del {
+  opacity: 0.7;
 }
 
-.preview a:hover {
-  text-decoration: underline;
+.preview input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.preview > p > input[type="checkbox"]:first-child {
+  margin-right: 6px;
+}
+
+/* 分栏时给两栏留同样的紧凑内边距，不再居中到整页宽 */
+.doc-body[data-mode="split"] .editor-host .cm-content {
+  padding: 32px 32px 160px;
+}
+
+.doc-body[data-mode="split"] .preview {
+  padding: 32px 32px 160px;
 }
 
 /* ---------- 按钮与状态 ---------- */
 
 .primary {
   min-height: 32px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
 }
 
 .primary:hover {
-  filter: brightness(1.06);
+  background: color-mix(in srgb, var(--accent) 88%, black);
 }
 
 .primary:disabled {
@@ -439,15 +776,26 @@ button {
   min-height: 28px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
 .ghost:hover {
+  background: var(--hover);
   color: var(--text);
+}
+
+.conflict .ghost {
+  border-color: transparent;
+  color: var(--error);
+}
+
+.conflict .ghost:hover {
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+  color: var(--error);
 }
 
 .status {
@@ -458,7 +806,7 @@ button {
 }
 
 .status[data-kind="ok"] {
-  color: var(--ok);
+  color: var(--accent);
 }
 
 .status[data-kind="error"] {
@@ -468,9 +816,9 @@ button {
 .result {
   margin: 8px 0 0;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 11px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -484,28 +832,35 @@ button {
   place-items: center;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: 20px;
+  padding: 24px;
+  background: var(--bg-app);
 }
 
 .gate .card {
-  width: min(420px, 100%);
-  padding: 24px;
+  width: min(400px, 100%);
+  padding: 28px 24px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--card);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow);
 }
 
 .gate h2 {
   margin: 0 0 8px;
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
 }
 
 .gate p {
   margin: 0 0 16px;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.gate .primary {
+  width: 100%;
+  min-height: 36px;
 }
 
 .gate .status {
@@ -519,39 +874,44 @@ button {
   margin: 0;
   transform: translate(-50%, -50%);
   text-align: center;
+  color: var(--muted);
 }
 
 /* ---------- 新建对话框 ---------- */
 
 .dlg {
-  width: min(360px, calc(100vw - 40px));
+  width: min(380px, calc(100vw - 32px));
   padding: 20px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 8px;
   background: var(--card);
   color: var(--text);
-  box-shadow:
-    0 12px 40px rgba(0, 0, 0, 0.18),
-    0 0 0 1px var(--line);
+  box-shadow: var(--shadow);
 }
 
 .dlg::backdrop {
-  background: rgba(0, 0, 0, 0.12);
+  background: rgba(15, 15, 15, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  .dlg::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+  }
 }
 
 .dlg h2 {
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   font-size: 16px;
   font-weight: 600;
 }
 
 .dlg input {
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--field);
+  border-radius: 6px;
+  background: var(--bg);
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -560,6 +920,7 @@ button {
 
 .dlg input:focus {
   border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
 }
 
 .dlg .status {
@@ -573,18 +934,27 @@ button {
   margin-top: 16px;
 }
 
-/* ---------- 窄屏 ---------- */
+/* ---------- 窄屏：侧栏上叠，分栏退成单栏 ---------- */
 
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .app {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    flex-direction: column;
   }
 
   .sidebar {
+    flex: 0 0 auto;
+    width: 100%;
     max-height: 34vh;
-    border-right: 0;
     border-bottom: 1px solid var(--line);
+    border-right: 0;
+  }
+
+  .doc-head {
+    padding-left: 12px;
+  }
+
+  .modes button {
+    padding: 0 8px;
   }
 
   .doc-body[data-mode="split"] {
@@ -596,7 +966,11 @@ button {
     border-left: 0;
   }
 
+  .editor-host .cm-content {
+    padding: 40px 20px 120px;
+  }
+
   .preview {
-    padding: 20px 18px 48px;
+    padding: 40px 20px 120px;
   }
 }
