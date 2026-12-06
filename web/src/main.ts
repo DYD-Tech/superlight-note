@@ -50,6 +50,46 @@ function setStatus(element: HTMLElement, text: string, kind: '' | 'error' | 'ok'
   element.dataset.kind = kind;
 }
 
+type FailedItem = {
+  stage?: string;
+  path?: string;
+  code?: string;
+  status?: number;
+  message?: string;
+};
+
+function describeFsError(error: unknown): string {
+  const base = errorText(error);
+  if (error && typeof error === 'object') {
+    const failed = (error as { failedItems?: FailedItem[] }).failedItems;
+    if (Array.isArray(failed) && failed.length > 0) {
+      const lines = failed.slice(0, 3).map((item) => {
+        const details = [
+          item.stage,
+          item.code,
+          item.status != null ? String(item.status) : '',
+          item.message,
+        ].filter((part): part is string => typeof part === 'string' && part.length > 0);
+        return `- ${item.path ?? '?'}: ${details.join(' / ')}`;
+      });
+      return `${base}\n${lines.join('\n')}`;
+    }
+  }
+  return base;
+}
+
+function watchCspViolations(): () => string[] {
+  const blocked: string[] = [];
+  const handler = (event: SecurityPolicyViolationEvent): void => {
+    blocked.push(`${event.violatedDirective} → ${event.blockedURI || '(inline)'}`);
+  };
+  document.addEventListener('securitypolicyviolation', handler);
+  return () => {
+    document.removeEventListener('securitypolicyviolation', handler);
+    return blocked;
+  };
+}
+
 function errorText(error: unknown): string {
   if (error && typeof error === 'object') {
     const value = error as { message?: string; msg?: string; error?: string; code?: string };
@@ -154,21 +194,30 @@ async function runProbe(puter: Puter): Promise<void> {
 
   const path = 's0-probe.txt';
   const body = `Superlight Note S0\n${new Date().toISOString()}\n`;
+  const stopWatching = watchCspViolations();
+  let message = '';
+  let failed = false;
 
   try {
     const written = await puter.fs.write(path, body);
     const data = await puter.fs.read(path);
     const readBack = typeof data === 'string' ? data : await data.text();
     const stat = await puter.fs.stat(path);
-    probeResult.textContent = [
+    message = [
       `写入路径：${written.path ?? path}`,
       `读回一致：${readBack === body ? '是' : '否'}`,
       `文件大小：${stat.size ?? '未知'} 字节`,
       `修改时间：${stat.modified ?? stat.created ?? '未知'}`,
     ].join('\n');
   } catch (error) {
-    probeResult.textContent = `失败：${errorText(error)}`;
+    failed = true;
+    message = `失败：${describeFsError(error)}`;
   } finally {
+    const blocked = stopWatching();
+    if (failed && blocked.length > 0) {
+      message += `\n被 CSP 拦截：\n${blocked.join('\n')}`;
+    }
+    probeResult.textContent = message;
     probeButton.disabled = false;
   }
 }
