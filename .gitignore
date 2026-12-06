@@ -2,3 +2,6 @@ agent-workspace/
 ref/
 tools/note-editor-bundle/node_modules/
 tools/note-editor-bundle/tmp/
+web/node_modules/
+web/dist/
+web/.vite/
