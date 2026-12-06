@@ -300,7 +300,31 @@ class TaskCheckboxWidget extends WidgetType {
   }
 }
 
-/** Source-mode decorations: markers stay visible (dimmed); headings/emphasis/tasks/links styled. */
+/** Inactive list lines show the preview's bullet/number instead of the raw mark. */
+class ListMarkWidget extends WidgetType {
+  constructor(text) {
+    super();
+    this.text = text;
+  }
+
+  eq(other) {
+    return other.text === this.text;
+  }
+
+  toDOM() {
+    const span = document.createElement("span");
+    span.className = "cm-md-li-mark";
+    span.textContent = this.text;
+    return span;
+  }
+}
+
+/**
+ * Live preview: lines without the cursor render like the preview — markers are
+ * replaced (hidden, or swapped for a list bullet). The line holding the cursor
+ * or selection keeps its raw markers, dimmed, so they stay editable.
+ * Fenced-code fences and image syntax stay visible; tables stay raw.
+ */
 function livePreviewPlugin() {
   const heading = (level) => Decoration.line({ class: "cm-md-h" + level });
   const markDim = Decoration.mark({ class: "cm-md-mark" });
@@ -312,12 +336,57 @@ function livePreviewPlugin() {
   const link = Decoration.mark({ class: "cm-md-link" });
   const quote = Decoration.line({ class: "cm-md-quote" });
   const taskLine = Decoration.line({ class: "cm-md-taskline" });
+  const listLine = Decoration.line({ class: "cm-md-listline" });
 
   function build(view) {
     const deco = [];
     const doc = view.state.doc;
     const fm = matchFrontMatter(doc.toString());
     const fmTo = fm ? fm.to : -1;
+
+    const active = new Set();
+    for (const range of view.state.selection.ranges) {
+      const start = doc.lineAt(range.from).number;
+      const end = doc.lineAt(range.to).number;
+      for (let n = start; n <= end; n++) active.add(n);
+    }
+
+    const taskLines = new Set();
+    for (let n = 1; n <= doc.lines; n++) {
+      if (/^\s*[-*+]\s+\[[ xX]\]/.test(doc.line(n).text)) taskLines.add(n);
+    }
+
+    // Wiki ranges are resolved first: lezer parses [[x]] as a Link, but the
+    // wiki decorator owns those brackets, so skip Link/LinkMark/URL inside.
+    const wikis = [];
+    for (const { from, to } of view.visibleRanges) {
+      const chunk = doc.sliceString(from, to);
+      const wikiRe = /\[\[([^\]]+)\]\]/g;
+      let wm;
+      while ((wm = wikiRe.exec(chunk))) {
+        const a = from + wm.index;
+        const b = a + wm[0].length;
+        if (fmTo >= 0 && a < fmTo) continue;
+        wikis.push({ a, b, inner: wm[1] });
+      }
+    }
+    const inWiki = (from, to) => wikis.some((w) => from < w.b && to > w.a);
+
+    const marker = (from, to, eatSpace = false) => {
+      const line = doc.lineAt(from);
+      if (active.has(line.number)) {
+        deco.push(markDim.range(from, to));
+        return;
+      }
+      // Heading and quote marks are followed by a space; hide it too so the
+      // rendered line starts flush like the preview. Emphasis marks do not
+      // need this: the text touching them is already flush.
+      let end = to;
+      if (eatSpace) {
+        while (end < line.to && /[ \t]/.test(line.text[end - line.from])) end++;
+      }
+      deco.push(Decoration.replace({}).range(from, end));
+    };
 
     if (fm && fm.to > fm.from) {
       deco.push(Decoration.mark({ class: "cm-md-frontmatter" }).range(fm.from, fm.to));
@@ -333,22 +402,100 @@ function livePreviewPlugin() {
           }
 
           const name = node.name;
+          const parent = node.node.parent ? node.node.parent.name : "";
+          const lineNo = doc.lineAt(node.from).number;
+          const isActive = active.has(lineNo);
+          if (name === "FencedCode") {
+            // Style the whole block like the preview's code box; when the
+            // cursor is elsewhere the fence lines render empty (below).
+            const start = doc.lineAt(node.from).number;
+            const end = doc.lineAt(Math.max(node.from, node.to - 1)).number;
+            for (let n = start; n <= end; n++) {
+              let cls = "cm-md-preline";
+              if (n === start) cls += " cm-md-pre-first";
+              if (n === end) cls += " cm-md-pre-last";
+              deco.push(Decoration.line({ class: cls }).range(doc.line(n).from));
+            }
+            return;
+          }
+          if (name === "CodeInfo") {
+            if (isActive) deco.push(markDim.range(node.from, node.to));
+            else deco.push(Decoration.replace({}).range(node.from, node.to));
+            return;
+          }
           const m = /^ATXHeading([1-6])$/.exec(name);
           if (m) {
             deco.push(heading(+m[1]).range(doc.lineAt(node.from).from));
             return;
           }
-          if (
-            name === "HeaderMark" ||
-            name === "EmphasisMark" ||
-            name === "CodeMark" ||
-            name === "LinkMark" ||
-            name === "StrikethroughMark"
-          ) {
-            deco.push(markDim.range(node.from, node.to));
+          if (name === "HeaderMark" || name === "QuoteMark") {
+            marker(node.from, node.to, true);
             return;
           }
-          if (name === "Link" || name === "URL" || name === "Autolink") {
+          if (name === "EmphasisMark" || name === "StrikethroughMark") {
+            marker(node.from, node.to);
+            return;
+          }
+          if (name === "TaskMarker") {
+            const checked = /\[[xX]\]/.test(doc.sliceString(node.from, node.to));
+            deco.push(
+              Decoration.widget({
+                widget: new TaskCheckboxWidget(checked, doc.lineAt(node.from).from),
+                side: -1,
+              }).range(node.from)
+            );
+            marker(node.from, node.to);
+            return;
+          }
+          if (name === "ListMark") {
+            const text = doc.sliceString(node.from, node.to);
+            if (isActive) {
+              deco.push(markDim.range(node.from, node.to));
+            } else if (taskLines.has(lineNo)) {
+              deco.push(Decoration.replace({}).range(node.from, node.to));
+            } else {
+              const label = /^[-*+]$/.test(text) ? "•" : text;
+              // The space after the bullet is replaced too, so the widget's
+              // own margin controls the bullet-to-text gap (same in preview).
+              const line = doc.lineAt(node.from);
+              let end = node.to;
+              while (end < line.to && /[ \t]/.test(line.text[end - line.from])) end++;
+              deco.push(
+                Decoration.replace({ widget: new ListMarkWidget(label) }).range(node.from, end)
+              );
+            }
+            return;
+          }
+          if (name === "CodeMark") {
+            // Inline backticks hide; fenced fences hide when the block is
+            // inactive so the block reads like the preview, and stay dimmed
+            // while the cursor is on a fence line.
+            if (parent === "FencedCode") {
+              if (isActive) deco.push(markDim.range(node.from, node.to));
+              else deco.push(Decoration.replace({}).range(node.from, node.to));
+            } else {
+              marker(node.from, node.to);
+            }
+            return;
+          }
+          if (name === "LinkMark") {
+            if (inWiki(node.from, node.to)) return;
+            if (parent === "Image") {
+              deco.push(markDim.range(node.from, node.to));
+              return;
+            }
+            marker(node.from, node.to);
+            return;
+          }
+          if (name === "URL") {
+            if (inWiki(node.from, node.to)) return;
+            if (parent === "Image") deco.push(link.range(node.from, node.to));
+            else if (parent === "Link") marker(node.from, node.to);
+            else deco.push(link.range(node.from, node.to));
+            return;
+          }
+          if (name === "Link" || name === "Autolink") {
+            if (inWiki(node.from, node.to)) return;
             deco.push(link.range(node.from, node.to));
             return;
           }
@@ -368,20 +515,12 @@ function livePreviewPlugin() {
             deco.push(strike.range(node.from, node.to));
             return;
           }
-          if (name === "Task") {
-            deco.push(taskLine.range(doc.lineAt(node.from).from));
+          if (name === "ListItem") {
+            deco.push(listLine.range(doc.lineAt(node.from).from));
             return;
           }
-          if (name === "TaskMarker") {
-            const text = doc.sliceString(node.from, node.to);
-            const checked = /\[[xX]\]/.test(text);
-            deco.push(
-              Decoration.widget({
-                widget: new TaskCheckboxWidget(checked, doc.lineAt(node.from).from),
-                side: -1,
-              }).range(node.from)
-            );
-            deco.push(markDim.range(node.from, node.to));
+          if (name === "Task") {
+            deco.push(taskLine.range(doc.lineAt(node.from).from));
             return;
           }
           if (name === "Blockquote") {
@@ -405,31 +544,23 @@ function livePreviewPlugin() {
           continue;
         }
 
-        deco.push(markDim.range(a, a + 2));
+        marker(a, a + 2);
         deco.push(highlight.range(a + 2, b - 2));
-        deco.push(markDim.range(b - 2, b));
+        marker(b - 2, b);
       }
+    }
 
-      // [[wiki]] / [[id|title]]
-      const wikiRe = /\[\[([^\]]+)\]\]/g;
-      let wm;
-      while ((wm = wikiRe.exec(chunk))) {
-        const a = from + wm.index;
-        const b = a + wm[0].length;
-        if (fmTo >= 0 && a < fmTo) {
-          continue;
-        }
-
-        deco.push(markDim.range(a, a + 2));
-        deco.push(link.range(a + 2, b - 2));
-        deco.push(markDim.range(b - 2, b));
-        deco.push(
-          Decoration.mark({
-            class: "cm-md-wiki",
-            attributes: { "data-wiki": wm[1] },
-          }).range(a, b)
-        );
-      }
+    // [[wiki]] / [[id|title]]
+    for (const w of wikis) {
+      marker(w.a, w.a + 2);
+      deco.push(link.range(w.a + 2, w.b - 2));
+      marker(w.b - 2, w.b);
+      deco.push(
+        Decoration.mark({
+          class: "cm-md-wiki",
+          attributes: { "data-wiki": w.inner },
+        }).range(w.a, w.b)
+      );
     }
 
     return Decoration.set(deco, true);
@@ -441,7 +572,7 @@ function livePreviewPlugin() {
         this.decorations = build(view);
       }
       update(u) {
-        if (u.docChanged || u.viewportChanged) {
+        if (u.docChanged || u.viewportChanged || u.selectionSet) {
           this.decorations = build(u.view);
         }
       }
