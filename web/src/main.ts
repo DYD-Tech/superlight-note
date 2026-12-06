@@ -12,6 +12,7 @@ interface Puter {
     signIn(): Promise<unknown>;
     signOut(): void;
     getUser(): Promise<PuterUser>;
+    getDetailedAppUsage(appId: string): Promise<unknown>;
   };
   apps: { get(url: string): Promise<PuterApp> };
   fs: {
@@ -43,6 +44,8 @@ const signInButton = byId<HTMLButtonElement>('sign-in');
 const signOutButton = byId<HTMLButtonElement>('sign-out');
 const probeButton = byId<HTMLButtonElement>('probe');
 const probeResult = byId<HTMLPreElement>('probe-result');
+const usageButton = byId<HTMLButtonElement>('usage');
+const usageResult = byId<HTMLPreElement>('usage-result');
 const appidNote = byId('appid-note');
 
 function setStatus(element: HTMLElement, text: string, kind: '' | 'error' | 'ok' = ''): void {
@@ -222,6 +225,23 @@ async function runProbe(puter: Puter): Promise<void> {
   }
 }
 
+async function runUsage(puter: Puter): Promise<void> {
+  usageButton.disabled = true;
+  usageResult.hidden = false;
+  usageResult.textContent = '查询中…';
+
+  try {
+    const appID = puter.appID ?? '';
+    if (!appID) throw new Error('页面没有拿到 puter.appID');
+    const usage = await puter.auth.getDetailedAppUsage(appID);
+    usageResult.textContent = JSON.stringify(usage, null, 2);
+  } catch (error) {
+    usageResult.textContent = `失败：${errorText(error)}`;
+  } finally {
+    usageButton.disabled = false;
+  }
+}
+
 async function start(): Promise<void> {
   try {
     const puter = await loadPuter();
@@ -233,6 +253,7 @@ async function start(): Promise<void> {
       location.reload();
     });
     probeButton.addEventListener('click', () => void runProbe(puter));
+    usageButton.addEventListener('click', () => void runUsage(puter));
 
     if (puter.auth.isSignedIn()) await showPanel(puter);
     else gate.hidden = false;

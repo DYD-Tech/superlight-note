@@ -1,6 +1,6 @@
 # 网页版笔记应用（web/）
 
-> 状态：设计稿，代码未开工。第一期不做 AI，只做登录 + 笔记。正式地址定为 `https://note.dydlab.com`；`https://superlight-note.<账号子域>.workers.dev` 只做上线前的预览与冒烟测试，不承载真实数据。本文回答“能不能用 Puter”“网站能不能读写本地文件”“换域名有什么影响”“app id 能不能自己定”，并给出推荐实现。数值与接口结论来自 2026-12-06 查到的官方文档、`https://js.puter.com/v2/` 前端源码和 Puter 开源后端代码；标“待验证”的条目需要真实账号实测。
+> 状态：S0 已完成（2026-12-06，两个账号在正式域名上写入读回成功）；下一步 S1 编辑器。第一期不做 AI，只做登录 + 笔记。正式地址定为 `https://note.dydlab.com`；`https://superlight-note.<账号子域>.workers.dev` 只做上线前的预览与冒烟测试，不承载真实数据。本文回答“能不能用 Puter”“网站能不能读写本地文件”“换域名有什么影响”“app id 能不能自己定”，并给出推荐实现。数值与接口结论来自 2026-12-06 查到的官方文档、`https://js.puter.com/v2/` 前端源码和 Puter 开源后端代码；标“待验证”的条目需要真实账号实测。
 
 ## 目标与边界
 
@@ -203,19 +203,20 @@ Preview command 默认是 `npx wrangler preview`，要求 Wrangler 4.135 以上�
 
 具体的 Cloudflare 后台操作见本文末尾「上线操作清单」。
 
-**建议的 `_headers`**
+**现行 `_headers`**
 
 ```
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://js.puter.com; connect-src 'self' https://api.puter.com https://*.puter.com; img-src 'self' data: blob: https://*.puter.com; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-src https://*.puter.com; object-src 'none'; base-uri 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://js.puter.com; connect-src 'self' https://api.puter.com https://*.puter.com https://*.amazonaws.com; img-src 'self' data: blob: https://*.puter.com; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-src https://*.puter.com; object-src 'none'; base-uri 'none'
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
 ```
 
+- `connect-src https://*.amazonaws.com`：**必须有。** `fs.write` 的流程是先用 `api.puter.com` 换一条预签名地址，再由浏览器把文件内容直接 PUT 到 Puter 分配的 S3 桶（实测为 `puter-london.s3.eu-west-2.amazonaws.com`）。不放行时浏览器在请求发出前就拦下，SDK 只报 `Network error during signed upload`（HTTP 状态 0），看起来像网络错误。CSP 通配符只能放在最左一段，写不出 `puter-*.s3...`，而桶和区域由 Puter 按访问位置分配，所以只能放宽到整个 `amazonaws.com`。
 - `style-src 'unsafe-inline'`：CodeMirror 运行时注入样式，需要放开。
 - `frame-src https://*.puter.com`：登录/授权界面可能用 iframe，按实际网络请求收紧。
 - **不要设置 `Cross-Origin-Opener-Policy: same-origin`**：登录弹窗要靠 `window.opener` 与主页面通信，`same-origin` 会切断这条通道。需要 COOP 时用 `same-origin-allow-popups`。
-- 上线前用浏览器开发者工具核对实际请求域名，再把 CSP 收到最小集合。
+- 后续接入图片/附件时，预览若也走 S3 直链，`img-src` 同样要补。
 
 ## 目录结构（计划）
 
@@ -250,11 +251,30 @@ web/
 
 AI 后续再加 `src/ai/`；第一期不建空目录。
 
+## S0 实测记录（2026-12-06，已完成）
+
+页面是 `web/` 下的 Vite 骨架：登录门、站点身份读数、沙箱探针（写入并读回 `s0-probe.txt`）。先在 Dev Center 建了 `superlight-note`（Index URL `https://note.dydlab.com/`）再首次登录，认领生效。
+
+| 项 | 读数 |
+| --- | --- |
+| 站点 origin | `https://note.dydlab.com` |
+| `puter.appID` | `app-8c6d7fc1-3451-45c0-ad35-09ca972a6dba` |
+| `puter.appDataPath` | `~/AppData/app-8c6d7fc1-3451-45c0-ad35-09ca972a6dba` |
+| `apps.get(origin)` 的 uid | 同上 |
+| `apps.get(origin)` 的 name | `superlight-note`（可读名，不是兜底行的 `name=uid`） |
+| `apps.get(origin)` 的 index_url | `https://note.dydlab.com/` |
+
+- 两个不同的 Puter 账号在同一 origin 读到同一个 app id，但写入路径各自在 `/<各自用户名>/AppData/app-8c6d…/` 下：站点身份共用，数据按账号隔离。
+- 刷新页面后 app id 与首次记录一致（页面提示「与上次记录一致」）。
+- 写入 44 字节、读回一致。`stat` 的修改时间是 Unix 秒（如 `1796540980`），不是 ISO 字符串。
+- 第一版 CSP 没有放行 S3，写入在直传预签名地址这一步被 `connect-src` 拦下（`Network error during signed upload`，状态 0）；放行 `https://*.amazonaws.com` 后两个账号都成功。详见上文「现行 `_headers`」。
+- 额度耗尽的账号写入仍然成功，但 Puter 会自己弹 "Out of Usage"（"files and saved data keep working for a limited time"）。即存储有保底额度：额度用完后还能读写一段时间，之后才会真正失败。产品里遇到写入失败要按 HTTP 402/413 提示，不要当网络错误处理。
+
 ## 分阶段
 
 | 阶段 | 交付 | 验收 |
 | --- | --- | --- |
-| S0 探路 | Vite 骨架、登录按钮、Puter 沙箱读写一个文件 | 真实账号在 `note.dydlab.com` 上完成登录、写入、读回；记录 `puter.appID`、`puter.appDataPath` 与 `await puter.apps.get(location.origin)` 的 `uid`/`name` |
+| S0 探路（已完成） | Vite 骨架、登录按钮、Puter 沙箱读写一个文件 | 真实账号在 `note.dydlab.com` 上完成登录、写入、读回；记录 `puter.appID`、`puter.appDataPath` 与 `await puter.apps.get(location.origin)` 的 `uid`/`name`。读数见「S0 实测记录」 |
 | S1 可用 | 文件树、打开、编辑、预览、自动保存、冲突提示、新建/改名/删除、搜索 | 桌面浏览器走通完整链路；刷新不丢；两台设备同账号可见同一文件 |
 | S2 链接 | wiki 链接、`[[` 补全、反向链接、改名改写引用 | 与内置笔记库行为一致 |
 | S3 发布 | `https://note.dydlab.com` 上线、导出/导入（zip） | 桌面与手机各走一遍；数据可完整导出；确认 `workers.dev` 已跳转或不对外 |
@@ -283,7 +303,7 @@ S0 必须先做：登录与沙箱路径是后续所有功能的前提。S0 在�
 
 | 项 | 状态 | 处理 |
 | --- | --- | --- |
-| app id 随 origin 变化、换域名看不到旧笔记 | 源码核实，**待真实账号复现** | 正式数据只写在 `note.dydlab.com`；`workers.dev` 只做预览。已有真实笔记后不改 `indexURL`，迁移走导出/导入 |
+| app id 随 origin 变化、换域名看不到旧笔记 | 源码核实；同一 origin 两个账号实测同 app id | 正式数据只写在 `note.dydlab.com`；`workers.dev` 只做预览。已有真实笔记后不改 `indexURL`，迁移走导出/导入 |
 | 自己创建 app 能否固定 uid | 不能自选 uid；同 origin 的 bootstrap app 可被认领/合并，但合并可能换 uid | 不硬编码 uid，运行时读 `puter.appID`；不在有数据后做合并 |
 | 登录弹窗在移动浏览器是否正常 | 未验证 | S0 在桌面 Chrome/Edge 与手机上各走一次 |
 | 免登录本地模式的数据安全 | 能做，但清站点数据会丢、换域名看不到 | 第一期不做；若做，只用 OPFS 草稿并强制导出/导入 |
@@ -306,9 +326,9 @@ S0 必须先做：登录与沙箱路径是后续所有功能的前提。S0 在�
 
 **待验证**
 
-1. 真实账号下 `puter.appID` 在 `note.dydlab.com` 是否稳定（刷新、重新登录、多设备一致）。按 origin 派生意味着稳定，但需实测一次留底。
-2. 登录弹窗在手机浏览器是否正常。
-3. Puter 的 200 MiB 配额和多设备同步在真实笔记量下是否够用。
+1. 登录弹窗在手机浏览器是否正常。
+2. Puter 的 200 MiB 配额和多设备同步在真实笔记量下是否够用。
+3. 额度耗尽账号的「有限时间」到底是多久：Puter 只说 "for a limited time"，未给出期限。影响产品对 402/413 的提示文案，等真实耗尽再观察。
 
 ## 上线操作清单（Cloudflare Workers + 自定义域名）
 
@@ -323,7 +343,7 @@ npm run build
 npx wrangler deploy --dry-run
 ```
 
-`--dry-run` 只读配置和产物，不上传。当前结果：读到 `dist` 5 个文件，总计 0.31 KiB。
+`--dry-run` 只读配置和产物，不上传。当前结果：读到 `dist` 4 个文件（`index.html`、CSS、JS、`_headers`），不到 20 KiB。
 
 **2. 推送仓库**
 
