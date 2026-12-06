@@ -1,6 +1,6 @@
 # 网页版笔记应用（web/）
 
-> 状态：S0 已完成（2026-12-06，两个账号在正式域名上写入读回成功）；下一步 S1 编辑器。第一期不做 AI，只做登录 + 笔记。正式地址定为 `https://note.dydlab.com`；`https://superlight-note.<账号子域>.workers.dev` 只做上线前的预览与冒烟测试，不承载真实数据。本文回答“能不能用 Puter”“网站能不能读写本地文件”“换域名有什么影响”“app id 能不能自己定”，并给出推荐实现。数值与接口结论来自 2026-12-06 查到的官方文档、`https://js.puter.com/v2/` 前端源码和 Puter 开源后端代码；标“待验证”的条目需要真实账号实测。
+> 状态：S0 已完成（2026-12-06，两个账号在正式域名上写入读回成功）。S1 第一刀已落（2026-12-06）：文件树、打开、编辑、源码/分栏/预览、自动保存、新建笔记、冲突提示；已在本地 mock 存储下点验，真实账号与线上部署待验证。第一期不做 AI，只做登录 + 笔记。正式地址定为 `https://note.dydlab.com`；`https://superlight-note.<账号子域>.workers.dev` 只做上线前的预览与冒烟测试，不承载真实数据。本文回答“能不能用 Puter”“网站能不能读写本地文件”“换域名有什么影响”“app id 能不能自己定”，并给出推荐实现。数值与接口结论来自 2026-12-06 查到的官方文档、`https://js.puter.com/v2/` 前端源码和 Puter 开源后端代码；标“待验证”的条目需要真实账号实测。
 
 ## 目标与边界
 
@@ -218,38 +218,39 @@ Preview command 默认是 `npx wrangler preview`，要求 Wrangler 4.135 以上�
 - **不要设置 `Cross-Origin-Opener-Policy: same-origin`**：登录弹窗要靠 `window.opener` 与主页面通信，`same-origin` 会切断这条通道。需要 COOP 时用 `same-origin-allow-popups`。
 - 后续接入图片/附件时，预览若也走 S3 直链，`img-src` 同样要补。
 
-## 目录结构（计划）
+## 目录结构（当前）
 
 ```
 web/
-├── index.html
+├── index.html              # 应用壳：侧栏文件树、文档区、登录门、新建对话框
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
 ├── wrangler.jsonc          # Worker 名、静态目录、SPA 回退
 ├── public/
 │   ├── _headers            # CSP、Referrer-Policy 等响应头
-│   ├── note-editor/        # 构建时从 tools 产物复制
-│   └── icons/
-├── src/
-│   ├── main.ts             # 启动、登录门
-│   ├── app.ts              # 路由与顶层状态
-│   ├── auth.ts             # Puter 登录/登出/用户信息
-│   ├── storage/
-│   │   ├── puter-fs.ts     # 笔记树 CRUD、冲突检查
-│   │   └── settings.ts     # KV 设置
-│   ├── notes/
-│   │   ├── tree.ts         # 路径 → 树
-│   │   ├── links.ts        # wiki 解析、反向链接、改名改写
-│   │   └── search.ts
-│   ├── editor/
-│   │   └── mount.ts        # 封装 createEditor / renderMarkdown
-│   ├── ui/                 # 侧栏、工具栏、弹窗、提示
-│   └── styles/
-└── README.md
+│   └── note-editor/        # 编辑器 bundle，从 tools 产物手工复制（见下）
+└── src/
+    ├── main.ts             # 启动、登录门、文件树、打开/保存、视图模式、新建
+    ├── puter.ts            # Puter 类型、SDK 加载、错误文案
+    ├── vault.ts            # 笔记根 notes/ 的列目录、读、写、新建
+    ├── editor.ts           # 懒加载 bundle，封装 createEditor / renderMarkdown
+    ├── mock.ts             # 仅开发模式的本地假存储（?mock=1）
+    ├── style.css
+    └── vite-env.d.ts
 ```
 
-AI 后续再加 `src/ai/`；第一期不建空目录。
+`public/note-editor/` 的文件来自 `tools/note-editor-bundle/tmp/note-editor/`，三件（`note-editor.min.js`、`VERSION`、`README.md`）原样复制：
+
+```bash
+cp tools/note-editor-bundle/tmp/note-editor/{note-editor.min.js,VERSION,README.md} web/public/note-editor/
+```
+
+Cloudflare 构建只跑 `npm ci && npm run build`，不跑 bundle 打包；更新编辑器后必须重新复制并提交这三个文件。改编辑器要同时改 bundle 源码与三处浏览器仓的副本，最终以本仓 `tools/note-editor-bundle` 为准。
+
+### 开发用 mock 存储
+
+`npm run dev` 后访问 `http://localhost:5173/?mock=1`：页面用一个内存假存储顶上 Puter，预置三篇笔记，不登录、不联网、不花额度，刷新即重置。判断条件是 `import.meta.env.DEV` 且查询串带 `mock`，生产构建里这段代码会被整段剔除（`npm run build` 产物中搜不到 `app-mock`）。
 
 ## S0 实测记录（2026-12-06，已完成）
 
@@ -270,12 +271,52 @@ AI 后续再加 `src/ai/`；第一期不建空目录。
 - 第一版 CSP 没有放行 S3，写入在直传预签名地址这一步被 `connect-src` 拦下（`Network error during signed upload`，状态 0）；放行 `https://*.amazonaws.com` 后两个账号都成功。详见上文「现行 `_headers`」。
 - 额度耗尽的账号写入仍然成功，但 Puter 会自己弹 "Out of Usage"（"files and saved data keep working for a limited time"）。即存储有保底额度：额度用完后还能读写一段时间，之后才会真正失败。产品里遇到写入失败要按 HTTP 402/413 提示，不要当网络错误处理。
 
+### 用量实测（2026-12-06，0 credits 账号）
+
+`puter.auth.getDetailedAppUsage(puter.appID)` 的读数，`unit: credits`：
+
+| 项 | 次数 | 计费 | 说明 |
+| --- | --- | --- | --- |
+| `storage:write:ops` | 3 | 0.06 | 每次写文件约 0.02 credits |
+| `storage:delete:ops` | 2 | 0 | 页面从未调用删除；应是服务端覆盖已有文件或清理上传的内部记账 |
+| `storage:read:ops` | 1 | 0.004 | 读回一次 |
+| `egress:bytes` | 40,590 字节 / 9 个响应 | 0.015 | 约每 MB 0.39 credits；读大笔记时这部分会超过操作费 |
+| 合计 | — | 0.079 | |
+
+账号仪表盘上的 `kv:read` 187 / `storage:read:ops` 90 不在这份明细里。该接口只统计当前应用，说明那些来自 Puter 桌面/仪表盘或同一账号上的其它应用，不是笔记页。
+
+对 S1 的约束：自动保存防抖（一次保存约 0.02 credits，别写循环）；把已读笔记留在内存，切换标签不重读；egress 按字节计，重复打开大笔记比操作费更贵。
+
+## S1 第一刀记录（2026-12-06）
+
+本刀交付：文件树、打开、Markdown 编辑、源码/分栏/预览、自动保存、新建笔记、冲突提示。改名、删除、搜索、wiki 链接留给后续刀。
+
+**关键做法**
+
+- 笔记根为 `notes/`，相对路径即身份。树只列 `.md` 文件，目录由路径归组显示（空目录暂不显示）；新建只允许根目录单段名称，拒绝 `/ \ : * ? " < > |`，重名靠 `overwrite: false` 拦截。
+- Puter 的 `FSItem.path` 可能带用户名前缀或 `~`，统一从 `/AppData/<appID>/notes/` 标记处截出相对路径；`isDir` 与 `is_dir` 两种写法都认。
+- 全页只建一个 CodeMirror 实例，切换笔记用 `setDoc()`；切换时抑制 `onChange`，避免把加载内容误标成未保存。
+- 自动保存：停止输入 1 秒写一次，`Ctrl/Cmd+S` 立即写。写前先 `stat` 比对 `modified` 与 `size`，与打开时基准不一致就停在冲突条，给「重新加载 / 覆盖保存」两个动作。代价是每次保存多一次读操作（约 0.004 credits），换来跨设备修改可发现。
+- 上次打开的笔记与视图模式记在 `localStorage`，刷新后自动回到原笔记；窄屏（≤720px）分栏退化为只显示编辑或预览。
+
+**本地验证（mock 存储）**
+
+- `npx tsc --noEmit` 与 `npm run build` 通过；产物中搜不到 mock 代码。
+- 点验：打开笔记后正文与预览一致；插入文字约 1 秒后显示「已保存」；切到另一篇再切回，修改仍在（写入已落到存储层）；三种模式的显示/隐藏关系正确；新建空笔记出现在树中并自动打开；重名提示「已有同名笔记」；从存储层模拟另一设备写入后继续编辑，出现「文件已被其它设备修改」，「重新加载」取回外部内容、「覆盖保存」写入本地版本；控制台无报错。
+- 视口只有 533×633（内置浏览器面板），走的是窄屏单列；桌面双栏布局没有在宽视口目视过，断点逻辑按 720px 编写。
+
+**待真实账号验证**
+
+1. 线上（推送部署后）用真实 Puter 账号走一遍：新建、编辑、自动保存、刷新不丢。
+2. 两台设备同账号打开同一篇，确认可见同一文件、冲突提示按预期出现。
+3. 手机浏览器登录弹窗（S0 遗留项）。
+
 ## 分阶段
 
 | 阶段 | 交付 | 验收 |
 | --- | --- | --- |
 | S0 探路（已完成） | Vite 骨架、登录按钮、Puter 沙箱读写一个文件 | 真实账号在 `note.dydlab.com` 上完成登录、写入、读回；记录 `puter.appID`、`puter.appDataPath` 与 `await puter.apps.get(location.origin)` 的 `uid`/`name`。读数见「S0 实测记录」 |
-| S1 可用 | 文件树、打开、编辑、预览、自动保存、冲突提示、新建/改名/删除、搜索 | 桌面浏览器走通完整链路；刷新不丢；两台设备同账号可见同一文件 |
+| S1 可用（第一刀已落，进行中） | 文件树、打开、编辑、预览、自动保存、冲突提示、新建笔记；待做：改名/删除、搜索 | 桌面浏览器走通完整链路；刷新不丢；两台设备同账号可见同一文件 |
 | S2 链接 | wiki 链接、`[[` 补全、反向链接、改名改写引用 | 与内置笔记库行为一致 |
 | S3 发布 | `https://note.dydlab.com` 上线、导出/导入（zip） | 桌面与手机各走一遍；数据可完整导出；确认 `workers.dev` 已跳转或不对外 |
 | 后续 | AI（见「AI 设计（后续）」）；离线缓存 / 本机草稿另定 | 决定要做时再排期与验收 |
@@ -343,7 +384,7 @@ npm run build
 npx wrangler deploy --dry-run
 ```
 
-`--dry-run` 只读配置和产物，不上传。当前结果：读到 `dist` 4 个文件（`index.html`、CSS、JS、`_headers`），不到 20 KiB。
+`--dry-run` 只读配置和产物，不上传。当前结果：读到 `dist` 七个文件（`index.html`、CSS、JS、`_headers`，以及 `note-editor/` 下的三件，其中编辑器 bundle 约 685 KB）。
 
 **2. 推送仓库**
 

@@ -7,56 +7,80 @@
     <title>Superlight Note</title>
   </head>
   <body>
-    <main class="page">
-      <header class="masthead">
-        <h1>Superlight Note</h1>
-        <p class="sub">笔记应用 · 上线探路</p>
-      </header>
+    <main id="app" class="app" hidden>
+      <aside class="sidebar">
+        <div class="side-head">
+          <h1>Superlight Note</h1>
+          <div class="side-tools">
+            <button id="new-note" class="icon" type="button" title="新建笔记" aria-label="新建笔记">＋</button>
+            <button id="refresh-tree" class="icon" type="button" title="刷新列表" aria-label="刷新列表">⟳</button>
+          </div>
+        </div>
+        <nav id="tree" class="tree" aria-label="笔记列表"></nav>
+        <div class="side-foot">
+          <span id="account" class="muted"></span>
+          <button id="sign-out" class="ghost" type="button">退出</button>
+        </div>
+        <details class="diag">
+          <summary>诊断</summary>
+          <p id="diag-appid" class="muted"></p>
+          <button id="usage" class="ghost" type="button">查看本应用用量</button>
+          <pre id="usage-result" class="result" hidden></pre>
+        </details>
+      </aside>
 
-      <section id="gate" class="card" hidden>
+      <section class="doc">
+        <header class="doc-head">
+          <h2 id="doc-title">选择一篇笔记</h2>
+          <span id="save-status" class="save-status"></span>
+          <div id="modes" class="modes" role="group" aria-label="视图模式">
+            <button type="button" data-mode="source">源码</button>
+            <button type="button" data-mode="split">分栏</button>
+            <button type="button" data-mode="preview">预览</button>
+          </div>
+        </header>
+        <div id="doc-body" class="doc-body" data-mode="split" hidden>
+          <div id="editor-host" class="editor-host"></div>
+          <article id="preview" class="preview"></article>
+        </div>
+        <p id="doc-empty" class="doc-empty muted">选择左侧的笔记，或点右上角 ＋ 新建一篇。</p>
+        <div id="conflict" class="conflict" hidden>
+          <span>文件已被其它设备修改。</span>
+          <button id="conflict-reload" class="ghost" type="button">重新加载</button>
+          <button id="conflict-overwrite" class="ghost" type="button">覆盖保存</button>
+        </div>
+      </section>
+    </main>
+
+    <section id="gate" class="gate" hidden>
+      <div class="card">
         <h2>登录 Puter</h2>
         <p>笔记保存在你的 Puter 账号里。第一次登录会在当前域名下创建这个应用的独立空间。</p>
         <button id="sign-in" class="primary" type="button">登录 Puter</button>
         <p id="gate-status" class="status" role="status"></p>
-      </section>
+      </div>
+    </section>
 
-      <section id="panel" class="card" hidden>
-        <div class="panel-head">
-          <div>
-            <h2 id="account">已登录</h2>
-            <p class="muted">这个页面用来确认站点身份和存储目录。</p>
-          </div>
-          <button id="sign-out" class="ghost" type="button">退出</button>
+    <p id="boot" class="boot status" role="status">正在加载 Puter…</p>
+
+    <dialog id="new-note-dialog" class="dlg">
+      <form id="new-note-form">
+        <h2>新建笔记</h2>
+        <input
+          id="new-note-name"
+          type="text"
+          maxlength="100"
+          placeholder="笔记名称"
+          autocomplete="off"
+        />
+        <p id="new-note-error" class="status" role="status"></p>
+        <div class="dlg-actions">
+          <button id="new-note-cancel" class="ghost" type="button">取消</button>
+          <button id="new-note-create" class="primary" type="submit">创建</button>
         </div>
+      </form>
+    </dialog>
 
-        <dl class="facts">
-          <div><dt>站点 origin</dt><dd id="f-origin"></dd></div>
-          <div><dt>puter.appID</dt><dd id="f-appid"></dd></div>
-          <div><dt>puter.appDataPath</dt><dd id="f-datapath"></dd></div>
-          <div><dt>应用 uid</dt><dd id="f-uid"></dd></div>
-          <div><dt>应用 name</dt><dd id="f-name"></dd></div>
-          <div><dt>应用 index_url</dt><dd id="f-index"></dd></div>
-        </dl>
-
-        <p id="appid-note" class="note" hidden></p>
-
-        <div class="probe">
-          <h3>沙箱读写测试</h3>
-          <p class="muted">在应用自己的目录里写入一个测试文件，再读回来比对。</p>
-          <button id="probe" class="primary" type="button">写入并读回</button>
-          <pre id="probe-result" class="result" hidden></pre>
-        </div>
-
-        <div class="probe">
-          <h3>本应用用量</h3>
-          <p class="muted">Puter 只返回当前应用自己的明细：各类操作做了多少次、折算多少费用。</p>
-          <button id="usage" type="button">查看本应用用量</button>
-          <pre id="usage-result" class="result" hidden></pre>
-        </div>
-      </section>
-
-      <p id="boot" class="status" role="status">正在加载 Puter…</p>
-    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
