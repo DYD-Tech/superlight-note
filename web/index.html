@@ -7,10 +7,48 @@
     <title>Superlight Note</title>
   </head>
   <body>
-    <main class="placeholder">
-      <h1>Superlight Note</h1>
-      <p>网页版笔记正在搭建。</p>
-      <p class="hint">域名就绪后，这里会开放登录和笔记。</p>
+    <main class="page">
+      <header class="masthead">
+        <h1>Superlight Note</h1>
+        <p class="sub">笔记应用 · 上线探路</p>
+      </header>
+
+      <section id="gate" class="card" hidden>
+        <h2>登录 Puter</h2>
+        <p>笔记保存在你的 Puter 账号里。第一次登录会在当前域名下创建这个应用的独立空间。</p>
+        <button id="sign-in" class="primary" type="button">登录 Puter</button>
+        <p id="gate-status" class="status" role="status"></p>
+      </section>
+
+      <section id="panel" class="card" hidden>
+        <div class="panel-head">
+          <div>
+            <h2 id="account">已登录</h2>
+            <p class="muted">这个页面用来确认站点身份和存储目录。</p>
+          </div>
+          <button id="sign-out" class="ghost" type="button">退出</button>
+        </div>
+
+        <dl class="facts">
+          <div><dt>站点 origin</dt><dd id="f-origin"></dd></div>
+          <div><dt>puter.appID</dt><dd id="f-appid"></dd></div>
+          <div><dt>puter.appDataPath</dt><dd id="f-datapath"></dd></div>
+          <div><dt>应用 uid</dt><dd id="f-uid"></dd></div>
+          <div><dt>应用 name</dt><dd id="f-name"></dd></div>
+          <div><dt>应用 index_url</dt><dd id="f-index"></dd></div>
+        </dl>
+
+        <p id="appid-note" class="note" hidden></p>
+
+        <div class="probe">
+          <h3>沙箱读写测试</h3>
+          <p class="muted">在应用自己的目录里写入一个测试文件，再读回来比对。</p>
+          <button id="probe" class="primary" type="button">写入并读回</button>
+          <pre id="probe-result" class="result" hidden></pre>
+        </div>
+      </section>
+
+      <p id="boot" class="status" role="status">正在加载 Puter…</p>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

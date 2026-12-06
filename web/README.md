@@ -160,9 +160,13 @@ KV 建议只放这些键：
 | 构建命令 | `npm ci && npm run build` |
 | 部署命令 | `npx wrangler deploy` |
 | 输出目录 | `dist`（由 `wrangler.jsonc` 的 `assets.directory` 指定） |
+| 预览构建 | 关闭；以后需要时在 `Settings` → `Build` → `Branch control` 打开 |
+| API token | 保留默认，Cloudflare 自动生成，不用手建 |
 | 预览地址 | `https://superlight-note.<账号子域>.workers.dev`，只做上线前预览与冒烟测试 |
 | 正式地址 | `https://note.dydlab.com`，挂到该 Worker 的自定义域名 |
 | 环境变量 | 无 |
+
+Preview command 默认是 `npx wrangler preview`，要求 Wrangler 4.135 以上；仓库锁定 4.171，满足要求。预览构建关闭后它不会执行，以后打开预览构建也不用改。
 
 **域名与 app id（重要）**
 
@@ -327,16 +331,15 @@ npx wrangler deploy --dry-run
 
 **3. 在 Cloudflare 建 Worker（Git 集成）**
 
-1. Dashboard → `Workers & Pages` → `Create` → `Workers` → `Import a repository`（连接 Git）。
-2. 授权并选择 `DYD-Tech/superlight-note`。
-3. 填写：
-   - Worker name：`superlight-note`
-   - Production branch：`main`
-   - Root directory：`web`
-   - Build command：`npm ci && npm run build`
-   - Deploy command：`npx wrangler deploy`（默认值）
-4. 保存并部署，等首次构建完成。
-5. 打开 `https://superlight-note.<账号子域>.workers.dev`，应看到占位页。
+1. Dashboard → `Workers & Pages` → `Create application` → 选 `GitHub`（连接 Git），授权后选 `DYD-Tech/superlight-note`。
+2. 名称填 `superlight-note`。它必须和 `web/wrangler.jsonc` 里的 `name` 一致，否则构建会报名称不匹配。
+3. Build command 填 `npm ci && npm run build`；Deploy command 保留默认 `npx wrangler deploy`。
+4. 展开页面底部的 `Advanced settings`。Root directory 可能显示为 `Path`，填 `web`；Preview command 默认是 `npx wrangler preview`，不用改；API token 保留默认自动生成。
+5. 关闭 `Enable preview builds`。第一期只发布 `main`，不需要分支预览；这个开关以后能再打开。
+6. 保存并部署，等首次构建完成。
+7. 打开 `https://superlight-note.<账号子域>.workers.dev`，应看到占位页。
+
+如果创建页确实没有 Root directory/Path，就先创建 Worker，然后到 `Settings` → `Build` → `Build Configuration` 把根目录改成 `web`，再点 `Retry build`。首次构建失败不影响这个设置。
 
 Git 集成的菜单文字可能随版本变化，以页面实际文字为准；关键是四个值：仓库、根目录 `web`、构建命令、部署命令。
 
