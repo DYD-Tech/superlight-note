@@ -3,40 +3,60 @@
  * - src/index.css 的 light/dark token、240px 侧栏、45px 顶栏、树行 30px；
  * - react-notion-x 8.0.8 src/styles.css 的正文规格（16px/1.5、内容宽 720px、
  *   h1 1.875em、行内代码背景 rgba(135,131,120,.15)、代码块 #f7f6f3、引用 3px 左边线）。
+ *   本站内容宽按用户要求取 900px，是不抄 720px 的唯一一处，见 --page-width 注释。
  * 我们不依赖 react-notion-x 的 .notion-* 类，只在这些 div/article 上复刻数值。
+ * 2026-12-07 起颜色另有一份更近的权威 N：当天 notion.site 公开页里 Notion 自己挂的
+ * 757 个 --c-* 设计 token（headless Chrome 读 getComputedStyle，落盘
+ * agent-workspace/tokens-notion1.json 与 -dark.json）。两份旧文件代表 2021–2023 年的
+ * Notion，N 是现在的 Notion，颜色冲突时取 N；排版仍取 R/I。
  */
 
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --bg-app: #fbfbfa;
-  --bg-sidebar: #f9f8f7;
-  --card: #ffffff;
-  --text: #37352f;
-  --ink: #37352f;
-  --muted: rgba(55, 53, 47, 0.65);
-  --dim: rgba(55, 53, 47, 0.4);
-  --line: rgba(55, 53, 47, 0.09);
-  --hover: rgba(55, 53, 47, 0.08);
-  --field: rgba(55, 53, 47, 0.04);
-  --chip: rgba(135, 131, 120, 0.15);
-  --sb-hover: #eeeceb;
-  --sb-selected: #eeeceb;
-  --sb-text: #5f5e59;
-  --sb-label: #7d7a75;
-  --sb-icon: #8e8b86;
-  --accent: #2383e2;
-  --accent-soft: rgba(35, 131, 226, 0.12);
+  /* 每个 token 后面标的 R:/I:/N: 是权威来源，见 doc/样式对齐-Notion.md。
+     N 行括号里是 Notion 自己的变量名（--c-*），值取自 2026-12-07 的 notion.site 公开页。 */
+  --bg: #ffffff;            /* N --c-bacPri、R:17 --bg-color、I:3 */
+  --bg-app: #ffffff;        /* N --c-bacPri（旧值 #fbfbfa 出自 I:5，两份旧权威已过时） */
+  --bg-sidebar: #f9f8f7;    /* N --c-bacSec、I:4 */
+  --card: #ffffff;          /* I:6 --bg-elev */
+  --text: #2c2c2b;          /* N --c-texPri（旧值 #37352f 是 R/I 时代的正文色） */
+  --ink: #2c2c2b;           /* 同 --text */
+  --ink-strong: #5f5e59;    /* N --c-texAccPri（旧值 rgba(55,53,47,.8)） */
+  --muted: #7d7a75;         /* N --c-texSec（旧值 rgba(55,53,47,.65)） */
+  --dim: #a19e99;           /* N --c-texTer（旧值 rgba(55,53,47,.4)） */
+  --line: #e6e5e3;          /* N --c-borPri（旧值 rgba(55,53,47,.09)） */
+  --hr-line: rgba(135, 131, 120, 0.15);  /* R:769 分割线取 --bg-color-0，N 无单独分割线 token */
+  --scroll-thumb: rgba(55, 53, 47, 0.22);
+  --hover: rgba(55, 53, 47, 0.06);       /* N --ca-butHovBac #37352f0f（旧值 .08 出自 I:10） */
+  --chip: rgba(135, 131, 120, 0.15);     /* R:18/20 --bg-color-0/2，行内代码底与表头底；N 未取到对应 token */
+  --link: rgba(55, 53, 47, 0.4);         /* N --cl-linDecCol #37352f40、R:777 */
+  --link-hover: rgba(55, 53, 47, 0.8);   /* R:785 链接悬停（--fg-color-6） */
+  --sb-hover: #eeeceb;        /* I:12；N 的侧栏只公开了选中项底色 #00000008（公开页无侧栏），待应用内复核 */
+  --sb-selected: #eeeceb;     /* I:13（同上） */
+  --sb-text: #5f5e59;         /* N --c-texAccPri、I:14 */
+  --sb-label: #7d7a75;        /* N --c-texSec、I:15 */
+  --sb-icon: #8e8b86;         /* N --c-icoSec/--c-graTexAccPri、I:16 */
+  --accent: #2783de;          /* N --c-bluBacAccPri（旧值 #2383e2 只在焦点环/选区内保留） */
+  --accent-soft: rgba(39, 131, 222, 0.12);
   --accent-text: #ffffff;
-  --ok: #2383e2;
-  --error: #eb5757;
-  --code: #eb5757;
-  --code-bg: rgb(247, 246, 243);
-  --highlight: #fbf3db;
-  --shadow: 0 1px 3px rgba(15, 15, 15, 0.1), 0 8px 24px rgba(15, 15, 15, 0.08);
-  --sidebar: 240px;
-  --topbar-height: 45px;
-  --page-width: 720px;
+  --ok: #2783de;              /* 同 --accent */
+  --error: #e56458;           /* N --c-redTexAccPri（旧值 #eb5757 出自 I:20） */
+  --code: #eb5757;            /* R:842 行内代码红；N 的调色板未给行内代码单独 token，待带代码的公开页复核 */
+  --code-bg: rgb(247, 246, 243);   /* N --cd-codBloBac #f7f6f3、R:19 --bg-color-1 */
+  --highlight: rgb(251, 243, 219); /* N --c-marEdiBacHovYel #fbf3db、R:41 --notion-yellow_background */
+  --select: rgba(35, 131, 226, 0.14);  /* N：www.notion.so main css 的 ::selection{background:#2383e224}（旧值 .3 青出自 R:23） */
+  --check: #2783de;                    /* 同 --accent：N 的全部 token 里没有旧青色 #2eaadc（R:22） */
+  --radius: 4px;              /* I:25 */
+  --pop-shadow: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 5px 10px rgba(15, 15, 15, 0.1),
+    0 15px 40px rgba(15, 15, 15, 0.2); /* R:2821-2823 弹层三层影 */
+  --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); /* I:762 浮层 var(--shadow) 的兜底值 */
+  --card-shadow: 0 1px 3px rgba(15, 15, 15, 0.08); /* I:21 --shadow */
+  --sidebar: 240px;           /* I:22 */
+  --topbar-height: 45px;      /* I:23 */
+  --row-height: 30px;         /* I:24 */
+  --page-width: 900px;        /* 有意偏离 R:737 的 720px：用户 2026-12-07 要求加宽。
+                                 900px 在 1280 窗宽下左右各留 86px（720px 时是 176px），
+                                 1200px 以上仍按同一条列宽居中，不再无限拉宽。 */
   --sans:
     ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display",
     "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
@@ -47,31 +67,36 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #191919;
-    --bg-app: #191919;
-    --bg-sidebar: #202020;
-    --card: #202020;
-    --text: rgba(255, 255, 255, 0.81);
-    --ink: rgba(255, 255, 255, 0.81);
-    --muted: rgba(255, 255, 255, 0.443);
-    --dim: rgba(255, 255, 255, 0.3);
-    --line: rgba(255, 255, 255, 0.09);
-    --hover: rgba(255, 255, 255, 0.055);
-    --field: rgba(255, 255, 255, 0.055);
-    --chip: rgba(255, 255, 255, 0.08);
+    --bg: #191919;          /* N --c-bacPri、I:34 */
+    --bg-app: #191919;      /* N --c-bacPri */
+    --bg-sidebar: #202020;  /* N --c-bacSec、I:35 */
+    --card: #202020;        /* N --c-bacSec、I:37 --bg-elev */
+    --text: #f0efed;        /* N --c-texPri（旧值 rgba(255,255,255,.81)） */
+    --ink: #f0efed;
+    --ink-strong: #bcbab6;  /* N --c-texAccPri（旧值纯白出自 R:102） */
+    --muted: #ada9a3;       /* N --c-texSec（旧值 .443） */
+    --dim: #7d7a75;         /* N --c-texTer（旧值 .3） */
+    --line: #383836;        /* N --c-borPri（旧值 rgba(255,255,255,.09)） */
+    --hover: rgba(255, 255, 255, 0.055);       /* N --ca-butHovBac #ffffff0e */
+    --chip: rgba(135, 131, 120, 0.15);         /* R:108 深色与浅色同值；N 未取到对应 token */
+    --hr-line: rgba(255, 255, 255, 0.094);     /* I:48 覆盖 rnx 的 rgb(71,76,80) */
+    --link: rgba(255, 255, 255, 0.9);          /* R:95/98 --fg-color-2 = --fg-color */
+    --link-hover: rgba(255, 255, 255, 1);      /* R:102 */
     --sb-hover: #2c2c2c;
     --sb-selected: #2c2c2c;
-    --sb-text: #bcbab6;
-    --sb-label: #ada9a3;
-    --sb-icon: #8e8b86;
-    --accent: #528cca;
-    --accent-soft: rgba(35, 131, 226, 0.18);
-    --ok: #528cca;
-    --error: #e03e3e;
-    --code: #ff7369;
-    --code-bg: rgba(255, 255, 255, 0.055);
-    --highlight: rgba(232, 200, 74, 0.28);
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.35);
+    --sb-text: #bcbab6;     /* N --c-texAccPri */
+    --sb-label: #ada9a3;    /* N --c-texSec */
+    --sb-icon: #8e8b86;     /* N --c-icoSec */
+    --accent: #2783de;      /* N --c-bluBacAccPri 深浅同值（旧值 #528cca 出自 I:49） */
+    --accent-soft: rgba(39, 131, 222, 0.18);
+    --ok: #2783de;
+    --error: #e56458;       /* N --c-redTexAccPri 深浅同值（旧值 #e03e3e 出自 I:51） */
+    --code: #ff7369;        /* R:110 --notion-red；N 未取到行内代码深色 token */
+    --code-bg: rgba(255, 255, 255, 0.032);     /* N --cd-codBloBac #ffffff08（旧值 .055 出自 I:41） */
+    --highlight: rgb(86, 67, 40);              /* N --c-marEdiBacHovYel 深色 #564328（旧值 #59563b 出自 R:124） */
+    --float-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); /* I:52 */
+    --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);  /* I:52 */
+    --scroll-thumb: rgba(255, 255, 255, 0.22);    /* 自创档位的深色对应值，浅色是 55,53,47 的同一 alpha */
   }
 }
 
@@ -97,10 +122,12 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* 安卓 WebView 会按屏宽自动放大正文（font boosting），关掉，字号只由这张表说了算。 */
+  -webkit-text-size-adjust: 100%;
 }
 
 ::selection {
-  background: rgba(45, 170, 219, 0.3);
+  background: var(--select);
 }
 
 button,
@@ -109,18 +136,32 @@ input {
   color: inherit;
 }
 
+/* R:1263-1264 按钮焦点环：实色描边 + 2px 外偏，不用主色半透明。 */
 button:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--accent-soft);
-  outline-offset: 1px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
+/* 两份权威都没有通用滚动条规则，只有 .notion-tab-scroll 的隐藏写法（R:3529）。
+   这条属本站自创，为的是细滚动条更接近 Notion 网页端的观感，故保留；色值跟着深浅两套墨色走。 */
 .tree,
-.preview,
 .editor-host .cm-scroller,
 .result {
   scrollbar-width: thin;
-  scrollbar-color: rgba(55, 53, 47, 0.22) transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+/* Notion 的动效只出现在状态变化上，时长都在 100～200ms（R:779、R:808、R:1251）。
+   系统要求减少动效时全部关掉。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
 
 /* ---------- 外壳：240px 侧栏 + 主区 ---------- */
@@ -140,28 +181,28 @@ summary:focus-visible {
   flex-direction: column;
   background: var(--bg-sidebar);
   color: var(--text);
+  /* 桌面收合：整体往左移出，宽度不变，侧栏内部不会被挤变形；
+     动画只在点按钮/按快捷键的那一下跑，静止时没有开销。 */
+  transition: margin-left 160ms ease;
+}
+
+/* 收起态（桌面）：侧栏滑出视口，正文吃掉整条宽度。脚本同时给侧栏加 inert，焦点进不去。 */
+.app.sidebar-collapsed .sidebar {
+  margin-left: calc(-1 * var(--sidebar));
 }
 
 /* ---------- 侧栏 ---------- */
 
+/* 侧栏顶栏就是工具图标行（用户 2026-12-07 定）：最左收合，右边新建/刷新。
+   与正文顶栏同高、同左右内缩，两行的图标落在同一条水平中线上。 */
 .side-head {
+  flex: 0 0 var(--topbar-height);
+  height: var(--topbar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 8px 4px 12px;
-}
-
-.side-head h1 {
-  margin: 0;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 0 12px 0 16px;
 }
 
 .side-tools {
@@ -177,12 +218,13 @@ summary:focus-visible {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--sb-icon);
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
 .icon:hover {
@@ -198,16 +240,17 @@ summary:focus-visible {
 }
 
 .tree-empty {
-  margin: 8px 2px;
-  padding: 8px;
+  padding: 8px 10px;
   font-size: 13px;
   color: var(--muted);
 }
 
+/* 分组题注：Notion 的分组标签比条目图标更靠左（题注落在 14px，图标落在 36px）。 */
 .tree-dir {
-  padding: 10px 8px 4px;
+  padding: 8px 8px 4px 6px;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.3;
   color: var(--sb-label);
   white-space: nowrap;
   overflow: hidden;
@@ -217,7 +260,7 @@ summary:focus-visible {
 .tree-file {
   display: block;
   width: 100%;
-  height: 30px;
+  height: var(--row-height);
   padding: 0 6px;
   border: 0;
   border-radius: 6px;
@@ -225,14 +268,17 @@ summary:focus-visible {
   color: var(--sb-text);
   font-size: 14px;
   font-weight: 500;
-  line-height: 30px;
+  line-height: var(--row-height);
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  transition: background 120ms ease-in;
+  /* I:905-908：长列表跳过屏外行的排版与绘制。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--row-height);
 }
-
 .tree-file::before {
   content: "";
   display: inline-block;
@@ -260,50 +306,103 @@ summary:focus-visible {
   background-color: var(--muted);
 }
 
+/* ---------- 侧栏底部：账号 chip + 小按钮（Notion 的 workspace 行） ---------- */
+
 .side-foot {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 4px;
-  min-height: 44px;
-  padding: 8px 10px 8px 14px;
+  padding: 8px;
   border-top: 1px solid var(--line);
 }
 
-.side-foot .muted {
-  flex: 1;
+/* I:162-168 workspace-chip：30px 行高、0 6px 内缩，没有底色也没有悬停。 */
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--row-height);
   min-width: 0;
-  font-size: 13px;
-  color: var(--muted);
+  padding: 0 6px;
+}
+
+.who-avatar {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: #5f5e59;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+  .who-avatar {
+    background: #8e8b86;
+    color: #191919;
+  }
+}
+
+.who-label {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sb-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.side-foot .ghost {
-  flex-shrink: 0;
-  min-height: 26px;
-  padding: 0 8px;
+.side-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--sb-label);
   font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
-.side-foot .ghost:hover {
+.foot-btn:hover {
   background: var(--sb-hover);
   color: var(--ink);
 }
 
+/* 「查看本应用用量」查询期间会把按钮禁用（web/src/main.ts:412），这里补上禁用态：
+   rnx 的口径是 opacity .4 + not-allowed（R:1267-1269），和 .primary:disabled 同一档。
+   参考仓的登录按钮用 .6（I:549），两份冲突按 rnx。 */
+.foot-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 诊断合上时和「退出」排在同一行；展开后独占一行，把内容摊在下面。 */
 .diag {
-  padding: 0 10px 10px;
+  flex: 0 0 auto;
   font-size: 12px;
   color: var(--sb-label);
 }
 
+.diag[open] {
+  flex-basis: 100%;
+}
+
 .diag summary {
-  padding: 4px 6px;
-  border-radius: 4px;
   cursor: pointer;
   list-style: none;
 }
@@ -312,18 +411,14 @@ summary:focus-visible {
   display: none;
 }
 
-.diag summary:hover {
-  background: var(--sb-hover);
-  color: var(--ink);
-}
-
 .diag .muted {
-  margin: 6px;
+  margin: 6px 8px;
   word-break: break-all;
 }
 
 .diag .result {
   max-height: 160px;
+  margin: 4px 8px 0;
   overflow: auto;
 }
 
@@ -332,6 +427,7 @@ summary:focus-visible {
 .doc {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -341,7 +437,8 @@ summary:focus-visible {
   flex: 0 0 var(--topbar-height);
   display: flex;
   align-items: center;
-  gap: 8px;
+  /* 标题与保存状态之间 12px，跟参考仓顶栏同值（I:365）；左右内缩也照抄 I:367。 */
+  gap: 12px;
   height: var(--topbar-height);
   padding: 0 12px 0 16px;
   background: var(--bg);
@@ -359,12 +456,52 @@ summary:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* 侧栏收合：用 Notion 的「侧栏面板」图标（横向圆角矩形＋靠左竖分隔线），开、合同一个
+   图标不镜像，位置照 Notion 在侧栏顶栏最左（帮助文字写的 >> / << 是旧说法，现产品界面
+   是这枚面板图标）。收起后侧栏滑出，正文顶栏最左出现同一枚图标。 */
+.sidebar-toggle {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+/* 作者样式的 display 会盖掉 [hidden] 的 UA 规则，展开按钮隐藏要显式写。 */
+.sidebar-toggle[hidden] {
+  display: none;
+}
+
+.sidebar .sidebar-toggle:hover {
+  background: var(--sb-hover);
+  color: var(--ink);
+}
+
+.doc-head .sidebar-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* I:437-440 保存状态：0 6px 内缩，保存中用正文墨色、已保存用主色、出错用危险色。 */
 .save-status {
   flex-shrink: 0;
-  padding: 0 4px;
+  padding: 0 6px;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.save-status[data-kind="saving"] {
+  color: var(--ink);
 }
 
 .save-status[data-kind="ok"] {
@@ -375,58 +512,68 @@ summary:focus-visible {
   color: var(--error);
 }
 
-.modes {
-  flex-shrink: 0;
-  display: flex;
-  gap: 2px;
-}
-
-.modes button {
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.modes button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.modes button[aria-pressed="true"] {
-  background: var(--hover);
-  color: var(--text);
-}
-
-/* ---------- 编辑 / 预览画布 ---------- */
+/* ---------- 编辑画布（一个视图：原地渲染、原地改） ---------- */
 
 .doc-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
-  background: var(--bg);
-}
-
-.doc-body[data-mode="source"],
-.doc-body[data-mode="preview"] {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--bg);
+  /* 正文列的左右内缩：900px 的列居中，列内再加 min(16px, 8vw)（缩进算法同 R:735-739）。
+     宽屏时左边缘落在 (视口-900)/2 + 16px，窄屏时前一项归零、只剩 16px。 */
+  --side-pad: calc(max(0px, (100% - var(--page-width)) / 2) + min(16px, 8vw));
+  /* 标题带：标题顶距 48px（R:616）+ 字身 48px（40px × 1.2，R:480/483）+ 下边距 20px（R:482）= 116px。
+     正文顶部留白用同一个 --title-band，滚动时标题与第一行文字的间距才恒定。 */
+  --title-top: 48px;
+  --title-band: 116px;
 }
 
-.doc-body[data-mode="split"] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+/* 顶部保存进度条：2px、主色渐隐（I:581-586）。参考仓用 sticky 挂在顶栏下沿，
+   本站的滚动容器是编辑栏，所以绝对定位贴在画布顶部，效果同一位置。 */
+.progress-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
 }
 
-.doc-body[data-mode="source"] .preview,
-.doc-body[data-mode="preview"] .editor-host {
-  display: none;
-}
+/* ---------- 页标题：文件名当标题，随正文一起滚 ---------- */
 
-.doc-body[data-mode="split"] .preview {
-  border-left: 1px solid var(--line);
+/* 数值取 react-notion-x 的 .notion-title：2.5em（16px 基准＝40px）、行高 1.2、下边距 20px（R:478-484），
+   字重跟参考仓的覆盖 .notion-title { font-weight: 700 }（I:884）。rnx 的标题没有字距，这里也不加。
+   标题不占网格行，绝对定位挂在正文上方，位移由脚本按编辑栏的滚动量写 transform，
+   于是它和第一行文字始终隔着带底的那点留白，一起上移、一起滚出顶栏下沿——这就是 Notion 的行为。 */
+.page-title {
+  position: absolute;
+  top: var(--title-top);
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  min-width: 0;
+  margin: 0;
+  /* 左右本应对称，但 CodeMirror 的基础主题给每一行留了 6px 左内缩
+     （@codemirror/view/dist/index.js:6854 `.cm-line { padding: 0 2px 0 6px }`），
+     正文文字因此比 --side-pad 靠右 6px。标题补上同样的 6px，两者才落在同一条竖线上；
+     表格、图片这些整行的块也在这一竖线上，所以整栏只是统一右移 6px，Notion 的相对关系不变。 */
+  padding-right: var(--side-pad);
+  padding-left: calc(var(--side-pad) + 6px);
+  font-size: 40px;
+  /* 字重 rnx 是 600（R:481），参考仓是 700（I:884）；2026-12-07 实测今日 notion.site 的
+     页标题是 40px/700（rgb(44,44,43)），取 700。 */
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .editor-host {
@@ -445,13 +592,44 @@ summary:focus-visible {
 
 .editor-host .cm-scroller {
   font-family: var(--sans) !important;
-  line-height: 1.65 !important;
+  line-height: 1.5 !important;
+}
+
+/* Notion 每个块上下各留 3px（rnx styles.css:152 `.notion > * { padding: 3px 0 }`），
+   源码模式按行给同样的留白，行间距就和预览的段落间距一致。
+   左右的内缩不在这儿写：CodeMirror 基础主题给每行留了左 6px、右 2px，用来让行首光标不被裁掉，
+   页标题按同一个 6px 对齐（见 .page-title）。 */
+.editor-host .cm-line {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+/* 空行按 .notion-blank 的 min-height 1rem（R:793-799）原本约 22px；用户定压到 12px：
+   页面节奏接近 Notion，空行又还点得进去。行高 12px 且不叠 .cm-line 那上下 3px，
+   两段正文的文字间距＝3px＋12px＋3px＝18px。行高收而不删字号——字号 0 会把光标矩形压成 0 高。 */
+.editor-host .cm-md-blank {
+  line-height: 12px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* 分割线按 .notion-hr：1px 下边线 + 上下 6px 外边距（R:764-769），线色用 --bg-color-0（I:885 深色改 --divider）。
+   那三个字符排不上 Notion 的版式，但删掉就没法改了，所以非活动行把字透明、只留线；
+   光标回到这一行时字浮现，跟标题、引用的处理一致。 */
+.editor-host .cm-md-hr {
+  color: transparent;
+  padding-top: 6px;
+  border-bottom: 1px solid var(--hr-line);
+}
+
+.editor-host .cm-activeLine.cm-md-hr {
+  color: var(--dim);
 }
 
 .editor-host .cm-content {
-  max-width: var(--page-width);
-  margin: 0 auto;
-  padding: 88px 48px 240px;
+  /* 左右用与页标题同一个 --side-pad，源码、渲染两栏的文字左边缘才落在同一条竖线上；
+     顶部留标题带，底部按 R:611-613 的 calc(max(10vh, 120px))。 */
+  padding: var(--title-band) var(--side-pad) calc(max(10vh, 120px));
   font-family: inherit !important;
   font-size: 16px;
   caret-color: var(--accent);
@@ -465,50 +643,79 @@ summary:focus-visible {
   background: transparent !important;
 }
 
+/* R:160-161：选中底色全站一个值；颜色改用今日 Notion 自己的 ::selection #2383e224（N）。 */
 .editor-host .cm-selectionBackground,
 .editor-host ::selection {
-  background: rgba(35, 131, 226, 0.2) !important;
+  background: var(--select) !important;
 }
 
-/* CodeMirror 的标记装饰：对齐 Notion 的标题字号与行内样式 */
+/* 光标所在行的标记只淡出不隐藏，便于编辑。 */
 .editor-host .cm-md-mark {
   opacity: 0.35;
 }
 
+/* 行装饰（Decoration.line，见 bundle 的 livePreviewPlugin）：标题的字号、行高、字重取
+   rnx 的 .notion-h 与 .notion-h1…h4（R:486-536）。Notion 的上间距是块级 margin-top（相对标题
+   自身字号），落在同一行的行内缩上数值等价：本行的 em 基准就是标题字号。
+   下边 4px = 块的 padding 3px + .notion-h 的 margin-bottom 1px（R:492-493）。 */
 .editor-host .cm-md-h1 {
   font-size: 1.875em;
   line-height: 1.3;
   font-weight: 600;
+  padding-top: calc(3px + 1.08em);
+  padding-bottom: 4px;
 }
 
 .editor-host .cm-md-h2 {
   font-size: 1.5em;
   line-height: 1.3;
   font-weight: 600;
+  padding-top: calc(3px + 1.1em);
+  padding-bottom: 4px;
 }
 
 .editor-host .cm-md-h3 {
   font-size: 1.25em;
   line-height: 1.3;
   font-weight: 600;
+  padding-top: calc(3px + 1em);
+  padding-bottom: 4px;
 }
 
 .editor-host .cm-md-h4 {
   font-size: 1.15em;
   line-height: 1.3;
   font-weight: 600;
+  padding-top: calc(3px + 1em);
+  padding-bottom: 4px;
 }
 
+/* rnx 只到 h4（R:501-536 没有 h5/h6），这两档按正文放大字重处理。 */
 .editor-host .cm-md-h5,
 .editor-host .cm-md-h6 {
   font-size: 1em;
   line-height: 1.3;
   font-weight: 600;
+  padding-bottom: 4px;
 }
 
-/* 预览里列表有 24px 左内缩，源码模式用行内缩进对齐 */
+/* 正文第一行的标题不加上间距。rnx 两处同口径：紧跟页标题的 h1-h4 归零（R:512-516），
+   整页第一块也归零（R:519-520）。本站页标题浮在正文上方，正文容器顶部已按 --title-band
+   空出它的位置，所以首行只留 .notion-h 自身的 3px 行内缩（R:492）。 */
+.editor-host .cm-line.cm-md-h1:first-child,
+.editor-host .cm-line.cm-md-h2:first-child,
+.editor-host .cm-line.cm-md-h3:first-child,
+.editor-host .cm-line.cm-md-h4:first-child {
+  padding-top: 3px;
+}
+
+/* 列表行：缩进按 R:861-872 的 1.7em（无序；有序 1.6em 差 0.1em，共用一档），
+   上下 9px = R:883 的 li padding 6px + R:919 的块 padding 3px。 */
 .editor-host .cm-md-listline {
-  padding-left: 24px;
+  padding-left: 1.7em;
+  /* 逐行 6px（R:883 li{padding:6px 0}）；rnx 的块级 3px（R:919）只在整张列表上下各一次，不逐行加。 */
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 .editor-host .cm-md-li-mark {
@@ -516,23 +723,25 @@ summary:focus-visible {
   margin-right: 8px;
 }
 
-/* 围栏代码块：非活动时围栏隐藏，整块按预览的代码框显示 */
+/* 围栏代码块按 .notion-code：padding 1em、margin 4px 0、tab-size 2、字号 85%（R:933-950），
+   圆角用 R:91 的 --notion-corner-radius（8px）。行内缩进的单位是代码字号，故 1em＝13.6px。 */
 .editor-host .cm-md-preline {
   background: var(--code-bg);
-  padding-left: 16px;
-  padding-right: 16px;
+  padding-left: 1em;
+  padding-right: 1em;
   font-family: var(--mono);
   font-size: 0.85em;
+  tab-size: 2;
 }
 
 .editor-host .cm-md-pre-first {
   border-radius: 8px 8px 0 0;
-  padding-top: 6px;
+  padding-top: calc(1em + 4px);
 }
 
 .editor-host .cm-md-pre-last {
   border-radius: 0 0 8px 8px;
-  padding-bottom: 6px;
+  padding-bottom: calc(1em + 4px);
 }
 
 /* 活动行去底色，但代码块内的活动行要保住代码框底色 */
@@ -548,9 +757,9 @@ summary:focus-visible {
   font-style: italic;
 }
 
+/* rnx 的 .notion-del 只有 line-through，没有额外透明度。 */
 .editor-host .cm-md-strike {
   text-decoration: line-through !important;
-  opacity: 0.85;
 }
 
 .editor-host .cm-md-highlight {
@@ -558,36 +767,95 @@ summary:focus-visible {
   border-radius: 3px;
 }
 
+/* 行内代码按 .notion-inline-code：红字 #eb5757、内缩 .2em .4em、字号 85%（R:841-849）。
+   圆角 rnx 走 --notion-corner-radius 8px（R:91），参考仓的控制台圆角是 4px（I:25），这里取 4px：
+   85% 字号的小块用 8px 会圆成药丸，真机 Notion 也是小圆角。 */
 .editor-host .cm-md-code {
   font-family: var(--mono);
   color: var(--code);
   background: var(--chip);
-  border-radius: 4px;
+  padding: 0.2em 0.4em;
+  font-size: 85%;
+  border-radius: var(--radius);
 }
 
+/* 引用按 .notion-quote：左边线 3px、内缩 .2em .9em、上下外边距 6px（R:753-762）。
+   rnx 还把引用放大到 1.2em，真机 Notion 没有这条，本站不跟（保持正文 16px）。 */
 .editor-host .cm-md-quote {
   color: var(--text);
   border-left: 3px solid currentColor;
-  padding-left: 14px;
+  padding: calc(0.2em + 6px) 0.9em;
 }
 
+/* 链接按 .notion-link：不用 text-decoration，改下边框 0.05em＋整条淡到 0.7，
+   悬停恢复实色与不透明，过渡 100ms（R:772-787）。 */
 .editor-host .cm-md-link,
 .editor-host .cm-md-wiki {
   color: inherit !important;
-  text-decoration: underline;
-  text-decoration-color: var(--dim);
-  text-underline-offset: 2px;
+  text-decoration: none;
+  border-bottom: 0.05em solid var(--link);
+  opacity: 0.7;
+  transition:
+    border-color 100ms ease-in,
+    opacity 100ms ease-in;
+}
+
+.editor-host .cm-md-link:hover,
+.editor-host .cm-md-wiki:hover {
+  border-color: var(--link-hover);
+  opacity: 1;
 }
 
 .editor-host .cm-md-frontmatter {
   color: var(--dim) !important;
 }
 
+/* 任务方框按 Notion 自绘的那套，不用浏览器控件色：16px 见方、未选 1.3px 实线、
+   勾选底色跟今日 Notion 的蓝色 #2783de 加白勾、方框与文字隔 8px（R:1818-1843、R:2209-2211）。
+   旧权威给的是青色 rgb(46,170,220)（R:22），今日 token 表里已经没有这个青色调。 */
 .editor-host .cm-md-task {
-  margin: 0 6px 0 0;
-  vertical-align: middle;
-  accent-color: var(--accent);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+  border: 1.3px solid var(--ink);
+  border-radius: 3px;
+  background: transparent;
+  vertical-align: -3px;
   cursor: pointer;
+}
+
+.editor-host .cm-md-task:checked {
+  border-color: var(--check);
+  background: var(--check)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.4 6.7 11 12 5.3' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 14px 14px no-repeat;
+}
+
+/* 勾选项文字划掉并淡到 0.375（R:2199-2201 的意图），方框保持满色：
+   真 Notion 勾选后是蓝框白勾，只有文字变淡；整行 opacity 会把方框一起洗白。
+   删除线不能挂在行上——行上的 text-decoration 会横穿勾选框与框前空格，
+   看着像一条线压在方框下面，所以由 bundle 给文字加 .cm-md-taskdone，只罩文字。
+   颜色淡仍挂在行上（勾选框用自己的 border/background，不受影响）。
+   光标停在这一行时不淡——Notion 那是只读视图，我们要在原行接着改。 */
+.editor-host .cm-md-taskline:has(.cm-md-task:checked) {
+  color: color-mix(in srgb, var(--text) 37.5%, transparent);
+}
+
+.editor-host .cm-md-taskdone {
+  text-decoration: line-through;
+}
+
+.editor-host .cm-activeLine.cm-md-taskline:has(.cm-md-task:checked) {
+  color: var(--text);
+}
+
+/* to-do 行比普通列表行紧一档：.notion-to-do-item 最小高 calc(1.5em+6px)＝30px（R:2186-2193），
+   没有 li 那 6px 上下距（R:883 只管普通列表项）。行高 24px 加 3px 上下正好 30px。 */
+.editor-host .cm-md-taskline {
+  padding-top: 3px;
+  padding-bottom: 3px;
 }
 
 .doc-empty {
@@ -613,183 +881,10 @@ summary:focus-visible {
   flex: 1;
 }
 
-/* ---------- 预览：Notion 正文规格 ---------- */
-
-.preview {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 88px max(48px, calc((100% - var(--page-width)) / 2)) 240px;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--text);
-}
-
-.preview > :first-child {
-  margin-top: 0;
-}
-
-.preview p {
-  margin: 3px 0;
-}
-
-.preview h1,
-.preview h2,
-.preview h3,
-.preview h4,
-.preview h5,
-.preview h6 {
-  margin: 1.1em 0 2px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.preview h1 {
-  font-size: 1.875em;
-}
-
-.preview h2 {
-  font-size: 1.5em;
-}
-
-.preview h3 {
-  font-size: 1.25em;
-}
-
-.preview h4 {
-  font-size: 1.15em;
-}
-
-.preview h5,
-.preview h6 {
-  font-size: 1em;
-}
-
-.preview ul,
-.preview ol {
-  margin: 3px 0;
-  padding-left: 24px;
-}
-
-.preview li {
-  margin: 3px 0;
-}
-
-.preview li > p {
-  margin: 0;
-}
-
-.preview li::marker {
-  color: var(--text);
-}
-
-.preview code {
-  padding: 0.2em 0.4em;
-  border-radius: 4px;
-  background: var(--chip);
-  color: var(--code);
-  font-family: var(--mono);
-  font-size: 85%;
-}
-
-.preview pre {
-  margin: 6px 0;
-  padding: 16px;
-  border-radius: 8px;
-  background: var(--code-bg);
-  overflow: auto;
-  font-size: 85%;
-  line-height: 1.5;
-}
-
-.preview pre code {
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font-size: inherit;
-}
-
-.preview blockquote {
-  margin: 6px 0;
-  padding: 1px 14px;
-  border-left: 3px solid currentColor;
-  color: var(--text);
-}
-
-.preview blockquote > :first-child {
-  margin-top: 0;
-}
-
-.preview blockquote > :last-child {
-  margin-bottom: 0;
-}
-
-.preview a {
-  color: inherit;
-  text-decoration: none;
-  border-bottom: 1px solid var(--dim);
-  opacity: 0.75;
-  transition: opacity 100ms ease-in, border-color 100ms ease-in;
-}
-
-.preview a:hover {
-  opacity: 1;
-  border-bottom-color: var(--ink);
-}
-
-.preview img {
-  max-width: 100%;
-  border-radius: 3px;
-}
-
-.preview table {
-  border-collapse: collapse;
-  margin: 6px 0;
-  font-size: 14px;
-}
-
-.preview th,
-.preview td {
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-
-.preview th {
-  background: var(--field);
-  font-weight: 500;
-}
-
-.preview hr {
-  margin: 6px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.preview del {
-  opacity: 0.7;
-}
-
-.preview input[type="checkbox"] {
-  accent-color: var(--accent);
-}
-
-.preview > p > input[type="checkbox"]:first-child {
-  margin-right: 6px;
-}
-
-/* 分栏时给两栏留同样的紧凑内边距，不再居中到整页宽 */
-.doc-body[data-mode="split"] .editor-host .cm-content {
-  padding: 32px 32px 160px;
-}
-
-.doc-body[data-mode="split"] .preview {
-  padding: 32px 32px 160px;
-}
-
 /* ---------- 按钮与状态 ---------- */
 
+/* 按钮：过渡 background-color .15s、禁用降到 0.4 且 not-allowed（R:1250-1270）。
+   圆角 6px 跟参考仓的外壳按钮（I:429、I:538）。 */
 .primary {
   min-height: 32px;
   padding: 0 12px;
@@ -800,15 +895,20 @@ summary:focus-visible {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
 .primary:hover {
   background: color-mix(in srgb, var(--accent) 88%, black);
 }
 
+.primary:active {
+  background: color-mix(in srgb, var(--accent) 76%, black);
+}
+
 .primary:disabled {
-  opacity: 0.55;
-  cursor: default;
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .ghost {
@@ -820,11 +920,18 @@ summary:focus-visible {
   color: var(--muted);
   font-size: 13px;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .ghost:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.ghost:active {
+  background: color-mix(in srgb, var(--hover) 75%, black);
 }
 
 .conflict .ghost {
@@ -856,7 +963,7 @@ summary:focus-visible {
   margin: 8px 0 0;
   padding: 10px;
   border-radius: 6px;
-  background: var(--field);
+  background: var(--code-bg);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 1.5;
@@ -881,7 +988,7 @@ summary:focus-visible {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--card);
-  box-shadow: var(--shadow);
+  box-shadow: var(--card-shadow);
 }
 
 .gate h2 {
@@ -916,8 +1023,35 @@ summary:focus-visible {
   color: var(--muted);
 }
 
+/* 加载转圈的转速取 rnx 搜索框的 loadingIcon（R:2905-2912）：spinner 0.6s linear infinite。
+   圈的形状两份权威都没有（它们用的是 SVG 图标），这里用一行 CSS 画的环，属本站补的。 */
+@keyframes spinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.boot::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spinner 0.6s linear infinite;
+}
+
+/* 加载失败时不用转圈，文字已说明结果。 */
+.boot[data-kind="error"]::before {
+  display: none;
+}
+
 /* ---------- 新建对话框 ---------- */
 
+/* 对话框是本站自创的件，取值就近用两份权威里的弹层：三层影自带 1px 描边（R:2820-2824）。 */
 .dlg {
   width: min(380px, calc(100vw - 32px));
   padding: 20px;
@@ -925,7 +1059,7 @@ summary:focus-visible {
   border-radius: 8px;
   background: var(--card);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--pop-shadow);
 }
 
 .dlg::backdrop {
@@ -944,10 +1078,10 @@ summary:focus-visible {
   font-weight: 600;
 }
 
+/* 输入框按参考仓的登录框：radius 6px、padding 10px 12px、1px 边框（I:537-541）。 */
 .dlg input {
   width: 100%;
-  height: 32px;
-  padding: 0 8px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg);
@@ -973,43 +1107,100 @@ summary:focus-visible {
   margin-top: 16px;
 }
 
-/* ---------- 窄屏：侧栏上叠，分栏退成单栏 ---------- */
+/* ---------- 触摸 ---------- */
 
-@media (max-width: 800px) {
-  .app {
-    flex-direction: column;
+/* 外壳的文字和按钮不该被长按选中（长按在手机上等于选词，会把整栏列表刷蓝）。 */
+button,
+.tree-dir,
+.who,
+.save-status,
+.diag summary {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+/* 连点两下不放大页面——手机上快速双击按钮是常见动作，双击缩放只会碍事。 */
+button {
+  touch-action: manipulation;
+}
+
+/* 列表和正文滚到头就停住，不把滚动传给整页，否则手机上会拽出浏览器的下拉刷新。 */
+.tree,
+.doc-body {
+  overscroll-behavior: contain;
+}
+
+/* 手指能按准的尺寸。鼠标端保持 Notion 的紧凑排版，触摸端把行高、按钮和输入框抬高。 */
+@media (pointer: coarse) {
+  .icon,
+  .sidebar-toggle {
+    width: 34px;
+    height: 34px;
   }
 
+  .tree-file {
+    height: 42px;
+    line-height: 42px;
+  }
+
+  .who {
+    height: 38px;
+  }
+
+  .foot-btn {
+    padding: 7px 10px;
+  }
+
+  .primary {
+    min-height: 40px;
+  }
+
+  .ghost {
+    min-height: 36px;
+  }
+
+  .dlg input {
+    /* 输入框字号不足 16px 时，安卓聚焦会把整页放大一档；高度由内缩撑，不再钉死。 */
+    font-size: 16px;
+  }
+}
+
+/* ---------- 窄屏：侧栏收成覆盖抽屉，正文始终单栏满宽 ---------- */
+
+/* 窄屏不把侧栏叠到正文上方：导航和正文是并列关系，上下堆叠两边都用不了。
+   做法照参考仓的抽屉（superlight-notion/src/index.css:594-608）：侧栏 fixed 出画，
+   点顶栏按钮滑进来盖住左侧，正文宽度不变。遮罩是全透明的，只负责接住「点外面关闭」，
+   不压暗任何东西。宽 240px 的侧栏在手机上约占六成，其余部分保留正文可见。 */
+@media (max-width: 800px) {
   .sidebar {
-    flex: 0 0 auto;
-    width: 100%;
-    max-height: 34vh;
-    border-bottom: 1px solid var(--line);
-    border-right: 0;
+    position: fixed;
+    z-index: 15;
+    top: 0;
+    left: 0;
+    margin-left: 0;
+    width: min(var(--sidebar), 85vw);
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--float-shadow);
+    /* 刘海屏横屏时抽屉内容避开圆角。 */
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .app.sidebar-open .sidebar {
+    transform: none;
+  }
+
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 14;
+    background: transparent;
   }
 
   .doc-head {
-    padding-left: 12px;
+    /* 横屏带刘海的手机，左边留出安全区，收合按钮不会被圆角切掉。 */
+    padding-left: max(12px, env(safe-area-inset-left));
   }
 
-  .modes button {
-    padding: 0 8px;
-  }
-
-  .doc-body[data-mode="split"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .doc-body[data-mode="split"] .preview {
-    display: none;
-    border-left: 0;
-  }
-
-  .editor-host .cm-content {
-    padding: 40px 20px 120px;
-  }
-
-  .preview {
-    padding: 40px 20px 120px;
-  }
+  /* 窄屏不改正文数值：--side-pad 里的 min(16px, 8vw) 自己会把内缩收到 16px（R:738-739）。 */
 }

@@ -8,9 +8,30 @@
   </head>
   <body>
     <main id="app" class="app" hidden>
-      <aside class="sidebar">
+      <aside id="sidebar" class="sidebar">
         <div class="side-head">
-          <h1>Superlight Note</h1>
+          <button
+            id="sidebar-collapse"
+            class="sidebar-toggle"
+            type="button"
+            aria-label="收起侧栏"
+            aria-controls="sidebar"
+            title="收起侧栏（Ctrl+\）"
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <rect
+                x="1.5"
+                y="2.75"
+                width="13"
+                height="10.5"
+                rx="2.6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+              />
+              <path d="M5.8 2.75v10.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+            </svg>
+          </button>
           <div class="side-tools">
             <button id="new-note" class="icon" type="button" title="新建笔记" aria-label="新建笔记">＋</button>
             <button id="refresh-tree" class="icon" type="button" title="刷新列表" aria-label="刷新列表">⟳</button>
@@ -18,32 +39,59 @@
         </div>
         <nav id="tree" class="tree" aria-label="笔记列表"></nav>
         <div class="side-foot">
-          <span id="account" class="muted"></span>
-          <button id="sign-out" class="ghost" type="button">退出</button>
+          <div class="who" title="当前账号">
+            <span id="account-avatar" class="who-avatar" aria-hidden="true"></span>
+            <span id="account" class="who-label"></span>
+          </div>
+          <div class="side-actions">
+            <button id="sign-out" class="foot-btn" type="button">退出</button>
+            <details class="diag">
+              <summary class="foot-btn">诊断</summary>
+              <p id="diag-appid" class="muted"></p>
+              <div class="side-actions">
+                <button id="usage" class="foot-btn" type="button">查看本应用用量</button>
+              </div>
+              <pre id="usage-result" class="result" hidden></pre>
+            </details>
+          </div>
         </div>
-        <details class="diag">
-          <summary>诊断</summary>
-          <p id="diag-appid" class="muted"></p>
-          <button id="usage" class="ghost" type="button">查看本应用用量</button>
-          <pre id="usage-result" class="result" hidden></pre>
-        </details>
       </aside>
+      <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
 
       <section class="doc">
         <header class="doc-head">
+          <button
+            id="sidebar-expand"
+            class="sidebar-toggle"
+            type="button"
+            aria-label="展开侧栏"
+            aria-controls="sidebar"
+            title="展开侧栏（Ctrl+\）"
+            hidden
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <rect
+                x="1.5"
+                y="2.75"
+                width="13"
+                height="10.5"
+                rx="2.6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+              />
+              <path d="M5.8 2.75v10.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+            </svg>
+          </button>
           <h2 id="doc-title">选择一篇笔记</h2>
           <span id="save-status" class="save-status"></span>
-          <div id="modes" class="modes" role="group" aria-label="视图模式">
-            <button type="button" data-mode="source">源码</button>
-            <button type="button" data-mode="split">分栏</button>
-            <button type="button" data-mode="preview">预览</button>
-          </div>
         </header>
-        <div id="doc-body" class="doc-body" data-mode="split" hidden>
+        <div id="doc-body" class="doc-body" hidden>
+          <div id="progress" class="progress-bar" hidden></div>
+          <h1 id="page-title" class="page-title"></h1>
           <div id="editor-host" class="editor-host"></div>
-          <article id="preview" class="preview"></article>
         </div>
-        <p id="doc-empty" class="doc-empty muted">选择左侧的笔记，或点右上角 ＋ 新建一篇。</p>
+        <p id="doc-empty" class="doc-empty muted">从列表选一篇笔记，或新建一篇。</p>
         <div id="conflict" class="conflict" hidden>
           <span>文件已被其它设备修改。</span>
           <button id="conflict-reload" class="ghost" type="button">重新加载</button>

@@ -1,4 +1,4 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://js.puter.com; connect-src 'self' https://api.puter.com https://*.puter.com https://*.amazonaws.com; img-src 'self' data: blob: https://*.puter.com; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-src https://*.puter.com; object-src 'none'; base-uri 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://js.puter.com; connect-src 'self' https://api.puter.com https://*.puter.com https://*.amazonaws.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-src https://*.puter.com; object-src 'none'; base-uri 'none'
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff

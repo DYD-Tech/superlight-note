@@ -1,23 +1,15 @@
 import './style.css';
 import { errorText, loadPuter, type Puter } from './puter';
 import { Vault, type VaultItem } from './vault';
-import { loadEditorBundle, type EditorBundle, type EditorHandle } from './editor';
+import { loadEditorBundle, type EditorHandle } from './editor';
 
 const LAST_NOTE_KEY = 'superlight-note.last-note';
-const MODE_KEY = 'superlight-note.mode';
+const SIDEBAR_KEY = 'superlight-note.sidebar-collapsed';
 const SAVE_DELAY_MS = 1000;
-const PREVIEW_DELAY_MS = 180;
-
-type Mode = 'source' | 'split' | 'preview';
-
-interface OpenNote {
-  rel: string;
-  modified: number | null;
-  size: number | null;
-}
+/* 与 style.css 的抽屉断点保持一致；跨过这条线时侧栏在「栏」和「抽屉」之间换形态。 */
+const sidebarMobile = window.matchMedia('(max-width: 800px)');
 
 let vault: Vault | null = null;
-let editorBundle: EditorBundle | null = null;
 let editor: EditorHandle | null = null;
 let current: OpenNote | null = null;
 let dirty = false;
@@ -25,7 +17,15 @@ let saving = false;
 let conflict = false;
 let suppressEditorChange = false;
 let saveTimer: number | undefined;
-let previewTimer: number | undefined;
+/* 宽屏记住用户收起了侧栏；窄屏的抽屉每次进页面都是关的，不记忆。 */
+let sidebarCollapsed = localStorage.getItem(SIDEBAR_KEY) === '1';
+let drawerOpen = false;
+
+interface OpenNote {
+  rel: string;
+  modified: number | null;
+  size: number | null;
+}
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -33,11 +33,13 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return element as T;
 }
 
-function setSaveStatus(text: string, kind: '' | 'ok' | 'error' = ''): void {
+function setSaveStatus(text: string, kind: '' | 'saving' | 'ok' | 'error' = ''): void {
   const element = byId('save-status');
   element.textContent = text;
   if (kind) element.dataset.kind = kind;
   else delete element.dataset.kind;
+  // 保存进行中时正文顶部亮一条 2px 进度条（I:581-586），落定就收掉。
+  byId('progress').hidden = kind !== 'saving';
 }
 
 async function start(): Promise<void> {
@@ -88,16 +90,18 @@ async function mount(puter: Puter): Promise<void> {
   vault = new Vault(puter);
   await vault.ensure();
 
-  editorBundle = await loadEditorBundle();
-  editor = editorBundle.createEditor(byId('editor-host'), {
+  const bundle = await loadEditorBundle();
+  editor = bundle.createEditor(byId('editor-host'), {
     doc: '',
     kind: 'markdown',
     onChange: onEditorChange,
   });
 
   byId('diag-appid').textContent = `appID：${puter.appID ?? '未知'}`;
-  byId<HTMLSpanElement>('account').textContent = await accountLabel(puter);
-  applyMode(readMode());
+  const label = await accountLabel(puter);
+  byId<HTMLSpanElement>('account').textContent = label;
+  byId<HTMLSpanElement>('account-avatar').textContent = (label.trim().charAt(0) || '?').toUpperCase();
+  editor.view?.scrollDOM.addEventListener('scroll', syncPageTitle, { passive: true });
   wireActions(puter);
   await refreshTree();
 
@@ -115,17 +119,55 @@ async function accountLabel(puter: Puter): Promise<string> {
   }
 }
 
+/* ---------- 侧栏收合与窄屏抽屉 ---------- */
+
+function sidebarExpanded(): boolean {
+  return sidebarMobile.matches ? drawerOpen : !sidebarCollapsed;
+}
+
+function syncSidebar(): void {
+  const mobile = sidebarMobile.matches;
+  const expanded = sidebarExpanded();
+  const app = byId('app');
+  app.classList.toggle('sidebar-collapsed', !mobile && sidebarCollapsed);
+  app.classList.toggle('sidebar-open', mobile && drawerOpen);
+  // 侧栏可见时收合箭头在侧栏顶栏里；不可见时由正文顶栏最左的展开箭头接管。
+  byId<HTMLButtonElement>('sidebar-expand').hidden = expanded;
+  // 收起的侧栏留在 DOM 里做动画，但焦点不能落进去。
+  byId('sidebar').toggleAttribute('inert', !expanded);
+  byId('drawer-backdrop').hidden = !(mobile && drawerOpen);
+}
+
+function toggleSidebar(): void {
+  if (sidebarMobile.matches) {
+    drawerOpen = !drawerOpen;
+  } else {
+    sidebarCollapsed = !sidebarCollapsed;
+    localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? '1' : '0');
+  }
+  syncSidebar();
+}
+
+function closeDrawer(): void {
+  if (!drawerOpen) return;
+  drawerOpen = false;
+  syncSidebar();
+}
+
 function wireActions(puter: Puter): void {
+  syncSidebar();
+  byId('sidebar-collapse').addEventListener('click', toggleSidebar);
+  byId('sidebar-expand').addEventListener('click', toggleSidebar);
+  byId('drawer-backdrop').addEventListener('click', closeDrawer);
+  sidebarMobile.addEventListener('change', () => {
+    drawerOpen = false;
+    syncSidebar();
+  });
+
   byId('new-note').addEventListener('click', openNewNoteDialog);
   byId('refresh-tree').addEventListener('click', () => void refreshTree());
   byId('sign-out').addEventListener('click', () => void signOut(puter));
   byId('usage').addEventListener('click', () => void runUsage(puter));
-
-  for (const button of byId('modes').querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
-    const mode = button.dataset.mode;
-    if (mode !== 'source' && mode !== 'split' && mode !== 'preview') continue;
-    button.addEventListener('click', () => applyMode(mode));
-  }
 
   byId('new-note-cancel').addEventListener('click', closeNewNoteDialog);
   byId('new-note-form').addEventListener('submit', (event) => {
@@ -143,6 +185,16 @@ function wireActions(puter: Puter): void {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && drawerOpen) {
+      closeDrawer();
+      return;
+    }
+    // Notion 的侧栏快捷键是 cmd/ctrl + \（Notion 帮助「Navigate with the sidebar」）。
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === '\\') {
+      event.preventDefault();
+      toggleSidebar();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void saveNow();
@@ -199,7 +251,7 @@ function renderTree(container: HTMLElement, items: VaultItem[]): void {
     const depth = dir.split('/').length;
     const label = document.createElement('div');
     label.className = 'tree-dir';
-    label.style.paddingLeft = `${8 + depth * 12}px`;
+    label.style.paddingLeft = `${6 + depth * 16}px`;
     label.textContent = dir.slice(dir.lastIndexOf('/') + 1);
     container.append(label);
     for (const file of groups.get(dir)!.sort(sortFiles)) {
@@ -215,7 +267,8 @@ function treeFileButton(file: VaultItem, depth: number): HTMLButtonElement {
   button.textContent = displayName(file.name);
   button.title = file.rel;
   button.dataset.rel = file.rel;
-  button.style.paddingLeft = `${8 + depth * 12}px`;
+  // Notion 的行首留了 20px 折叠箭头位，我们没有箭头，用同样的缩进让图标落在同一竖线上。
+  button.style.paddingLeft = `${28 + depth * 16}px`;
   if (current?.rel === file.rel) button.setAttribute('aria-current', 'true');
   button.addEventListener('click', () => void openNote(file.rel));
   return button;
@@ -236,8 +289,11 @@ function displayName(rel: string): string {
 
 async function openNote(rel: string): Promise<void> {
   if (!vault || !editor) return;
-  if (current?.rel === rel) return;
-  window.clearTimeout(previewTimer);
+  if (current?.rel === rel) {
+    // 点的是当前这篇：不用重读，但手机上抽屉照样要退场。
+    closeDrawer();
+    return;
+  }
   if (dirty) {
     const saved = await saveNow();
     if (!saved) {
@@ -261,31 +317,27 @@ async function openNote(rel: string): Promise<void> {
 
     const title = displayName(rel);
     byId('doc-title').textContent = title;
+    byId('page-title').textContent = title;
     document.title = `${title} · Superlight Note`;
     byId('doc-body').hidden = false;
     byId('doc-empty').hidden = true;
-    renderPreview(text);
     highlightTree(rel);
     localStorage.setItem(LAST_NOTE_KEY, rel);
     editor.view?.requestMeasure();
+    syncPageTitle();
+    // 手机上选完笔记，抽屉退场，正文直接顶上来。
+    closeDrawer();
   } catch (error) {
     setSaveStatus(`打开失败：${errorText(error)}`, 'error');
   }
 }
 
-function onEditorChange(text: string): void {
+function onEditorChange(): void {
   if (suppressEditorChange || !current) return;
   dirty = true;
   setSaveStatus('未保存');
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => void saveNow(), SAVE_DELAY_MS);
-  window.clearTimeout(previewTimer);
-  previewTimer = window.setTimeout(() => renderPreview(text), PREVIEW_DELAY_MS);
-}
-
-function renderPreview(text: string): void {
-  if (!editorBundle) return;
-  byId('preview').innerHTML = editorBundle.renderMarkdown(text);
 }
 
 async function saveNow(options: { force?: boolean } = {}): Promise<boolean> {
@@ -312,7 +364,7 @@ async function saveNow(options: { force?: boolean } = {}): Promise<boolean> {
       }
     }
 
-    setSaveStatus('保存中…');
+    setSaveStatus('保存中…', 'saving');
     const item = await vault.write(rel, editor.getDoc());
     current = { rel, modified: item.modified ?? null, size: item.size ?? null };
     dirty = false;
@@ -330,7 +382,6 @@ async function saveNow(options: { force?: boolean } = {}): Promise<boolean> {
 
 async function reloadCurrent(): Promise<void> {
   if (!vault || !editor || !current) return;
-  window.clearTimeout(previewTimer);
   const rel = current.rel;
   try {
     const text = await vault.read(rel);
@@ -343,7 +394,6 @@ async function reloadCurrent(): Promise<void> {
     conflict = false;
     byId('conflict').hidden = true;
     setSaveStatus('已重新加载', 'ok');
-    renderPreview(text);
   } catch (error) {
     setSaveStatus(`重新加载失败：${errorText(error)}`, 'error');
   }
@@ -410,20 +460,14 @@ async function submitNewNote(): Promise<void> {
   await openNote(rel);
 }
 
-/* ---------- 视图模式 ---------- */
-
-function readMode(): Mode {
-  const value = localStorage.getItem(MODE_KEY);
-  return value === 'source' || value === 'split' || value === 'preview' ? value : 'split';
-}
-
-function applyMode(mode: Mode): void {
-  byId('doc-body').dataset.mode = mode;
-  localStorage.setItem(MODE_KEY, mode);
-  for (const button of byId('modes').querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-  }
-  editor?.view?.requestMeasure();
+/**
+ * 页标题跟着正文一起上移，滚到顶栏下沿就看不见——Notion 是这个行为。
+ * 标题绝对定位在正文上方，位移取编辑栏的滚动量，由脚本写 transform。
+ */
+function syncPageTitle(): void {
+  const scroller = editor?.view?.scrollDOM;
+  const offset = scroller ? Math.max(0, scroller.scrollTop) : 0;
+  byId('page-title').style.transform = offset > 0 ? `translateY(${-offset}px)` : '';
 }
 
 /* ---------- 诊断与退出 ---------- */

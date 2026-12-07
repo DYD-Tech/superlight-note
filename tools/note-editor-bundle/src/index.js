@@ -1,5 +1,5 @@
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
-import { EditorState, Compartment, ChangeSet } from "@codemirror/state";
+import { EditorState, Compartment, ChangeSet, Prec } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { html } from "@codemirror/lang-html";
@@ -320,10 +320,342 @@ class ListMarkWidget extends WidgetType {
 }
 
 /**
+ * 非编辑行的图片：把 `![alt](url)` 整段换成真图。
+ * 点它会把手感送进这一行（鼠标交给 CM，触摸自己补），于是照 live preview 的既有约定塌回源码，
+ * 地址就能直接改。图没加载出来时保留 alt，不显示地址或错误码。
+ */
+class ImageWidget extends WidgetType {
+  constructor(src, alt, block, title) {
+    super();
+    this.src = src;
+    this.alt = alt;
+    this.block = block;
+    this.title = title;
+  }
+
+  eq(other) {
+    return (
+      other.src === this.src &&
+      other.alt === this.alt &&
+      other.block === this.block &&
+      other.title === this.title
+    );
+  }
+
+  toDOM(view) {
+    // 外套一层盒子：图挂了就藏起 <img>、就地写一枚只带 alt 的小牌。
+    // 直接给 <img> 加错误类不行——浏览器画坏图时连「裂开的图标」一起画，压不掉。
+    const box = document.createElement("span");
+    box.className = this.block ? "cm-md-img-box cm-md-img-box-block" : "cm-md-img-box";
+    const img = document.createElement("img");
+    img.className = "cm-md-img";
+    img.alt = this.alt;
+    // 标题挂在盒子上而不只挂在 <img>：图挂了就变成一块灰牌，<img> 被 display:none，
+    // tooltip 得留在一直存在的那个元素上才看得见。
+    if (this.title) {
+      box.title = this.title;
+      img.title = this.title;
+    }
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.addEventListener("load", () => view.requestMeasure());
+    img.addEventListener("error", () => {
+      box.classList.add("cm-md-img-error");
+      box.append(document.createTextNode(this.alt || "图片未加载"));
+      view.requestMeasure();
+    });
+    box.append(img);
+    // 手指点图不塌回源码：CM 把触摸合成出来的 mousedown 认作「触摸交互」放行给浏览器，
+    // 浏览器又没法把光标放进这枚替换件里。所以按触摸坐标自己取文档位置补上（鼠标端仍走 CM 那套）。
+    box.addEventListener("pointerup", (event) => {
+      if (event.pointerType !== "touch") return;
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (pos == null) return;
+      view.focus();
+      view.dispatch({ selection: { anchor: pos } });
+    });
+    img.src = this.src;
+    return box;
+  }
+
+  // 图还没回来时先按这个高度占位，滚动条长度才不会在加载后跳一大截。
+  get estimatedHeight() {
+    return this.block ? 200 : 24;
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/**
+ * 从 `![alt](url "标题")` 里取 alt、地址与标题。三种合法写法分开读：
+ * 尖括号包地址（`(<…>)`，地址里可以有空格，`>` 要写成 `\>`）取到第一个未转义的 `>` 为止；
+ * 裸地址取到第一个空格或 `)` 为止，后面的 `"标题"` 不属于地址；
+ * 标题跟在地址后面，用一对引号包住（CommonMark 允许双引号、单引号，`\` 可转义），浏览器显示成悬停提示。
+ * 取不到返回 null，整段保持源码样子——引用式 `![alt][ref]` 要跨节点查定义，这里不做。
+ * 协议只放行图片能安全加载的那几种。
+ */
+function imageTarget(raw) {
+  const bracket = /!\[([^\]]*)\]\(\s*<((?:\\.|[^>\\])*)>/.exec(raw);
+  const m = bracket ?? /!\[([^\]]*)\]\(\s*([^)\s]+)/.exec(raw);
+  if (!m) return null;
+  const src = (bracket ? m[2].replace(/\\(.)/g, "$1") : m[2]).trim();
+  if (!src || /^(?:javascript|vbscript|file):/i.test(src)) return null;
+  if (/^data:/i.test(src) && !/^data:image\//i.test(src)) return null;
+  // m[0] 停在地址末尾，所以从它后面找标题：允许可选空白，再要一对配对的引号。
+  const quoted = /^\s+(["'])((?:\\.|(?!\1)[^\\])*)\1/.exec(raw.slice(m.index + m[0].length));
+  return { src, alt: m[1], title: quoted ? quoted[2].replace(/\\(.)/g, "$1") : "" };
+}
+
+/**
+ * 表格行的切分：按未转义的竖线切成单元格段，返回段区间和竖线位置。
+ * 首尾竖线在 GFM 里可省，切出来的空段各去掉一个；`\|` 不算分隔。
+ */
+function splitPipeRow(text) {
+  const segs = [];
+  const pipes = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (text[i] === "|") {
+      segs.push([start, i]);
+      pipes.push(i);
+      start = i + 1;
+    }
+  }
+  segs.push([start, text.length]);
+  if (segs.length > 1 && segs[0][0] === segs[0][1]) segs.shift();
+  const last = segs[segs.length - 1];
+  if (segs.length > 1 && last[0] === last[1]) segs.pop();
+  return { segs, pipes };
+}
+
+/** 分隔行给出列数与对齐：`:--` 左、`--:` 右、`:-:` 中、`--` 默认。 */
+function readDelimiter(text, segs) {
+  const aligns = [];
+  for (const [a, b] of segs) {
+    const cell = text.slice(a, b).trim();
+    if (!/^:?-+:?$/.test(cell)) return null;
+    const left = cell.startsWith(":");
+    const right = cell.endsWith(":");
+    aligns.push(left && right ? "center" : right ? "right" : left ? "left" : "");
+  }
+  return aligns;
+}
+
+/**
+ * 表格形状：每行段数等于分隔行列数，且分隔行是合法的 `---` 组合，才算形状规整的表。
+ * 不规整返回 null（整表保持源码）。排版和方向键跨竖线共用这把门，
+ * 两处判据必须一致，否则会出现「按源码显示的表却把竖线当隐形字符跳过」。
+ */
+function tableShape(doc, first, last) {
+  if (last - first < 2) return null;
+  const rows = [];
+  for (let n = first; n <= last; n++) rows.push(doc.line(n));
+  const parts = rows.map((line) => splitPipeRow(line.text));
+  const cols = parts[1].segs.length;
+  if (cols < 1 || parts.some((p) => p.segs.length !== cols)) return null;
+  const aligns = readDelimiter(rows[1].text, parts[1].segs);
+  if (!aligns) return null;
+  return { rows, parts, cols, aligns };
+}
+
+const measureCanvas = typeof document === "undefined" ? null : document.createElement("canvas");
+
+/**
+ * 按像素量内容宽度（canvas），中文才量得准。字号跟单元格实际渲染的 14px，
+ * 表头按 500 字重量，量出来才和渲染后一致。
+ */
+function makeMeasurer(family) {
+  const ctx = measureCanvas && measureCanvas.getContext("2d");
+  const cache = new Map();
+  return (text, bold) => {
+    if (!ctx) return text.length * 7;
+    const key = (bold ? "b" : "n") + text;
+    let w = cache.get(key);
+    if (w === undefined) {
+      ctx.font = `${bold ? 500 : 400} 14px ${family}`;
+      w = ctx.measureText(text).width;
+      cache.set(key, w);
+    }
+    return w;
+  };
+}
+
+/**
+ * 源码模式里的表格排版：每行是 flex 容器，每个单元格是 flex 项，列宽整表共用一组值，
+ * 所以逐行独立排版也能对齐；竖线不显示（零宽留着，见下面那段），分隔行收成零高（表头下那条线由下一行的上边线给）。
+ * 光标所在的那一行（编辑行）不塌：flex 网格、边线、表头底色、列宽与其余行一致，
+ * 只在格子的右边缘用 CSS 补一根画出来的 `|` 充当这一行的分割线（相邻格之间那根 1px 线让位给它），
+ * 结构看得见也照样直接改。分割线不能改用真实竖线字符钉上去：光标矩形按字符画出的位置算，
+ * 字符一旦钉到线上，光标走到它就跳到格子另一头，和文字之间拉出大空隙。
+ * 分隔行是唯一的例外——光标落到它上面时整行还原成源码，那是改对齐（`:--`/`--:`）的入口。
+ * 只有形状规整的表才排——每行段数必须等于分隔行列数、分隔行必须是合法的 --- 组合，
+ * 否则整表保持源码。社区的 codemirror-live-markdown 用块级 widget + 点击编辑，
+ * 这里不跟：widget 会让表格变成不可直接编辑的黑块，与本插件的行级模型冲突。
+ */
+function addTableDecorations(doc, view, from, to, active, deco) {
+  const first = doc.lineAt(from).number;
+  const last = doc.lineAt(Math.max(from, to - 1)).number;
+  const shape = tableShape(doc, first, last);
+  if (!shape) return;
+  const { rows, parts, cols, aligns } = shape;
+
+  const measure = makeMeasurer(getComputedStyle(view.contentDOM).fontFamily);
+  const CELL_INSET = 17; // 左右内边距 8+8 加一条 1px 边线
+  const widths = [];
+  for (let c = 0; c < cols; c++) {
+    let w = 0;
+    for (let r = 0; r < rows.length; r++) {
+      if (r === 1) continue;
+      const [a, b] = parts[r].segs[c];
+      const text = rows[r].text.slice(a, b).trim();
+      w = Math.max(w, measure(text, r === 0));
+    }
+    widths.push(Math.min(Math.max(w, 40), 400) + CELL_INSET);
+  }
+
+  for (let r = 0; r < rows.length; r++) {
+    const line = rows[r];
+    const isActive = active.has(line.number);
+    if (r === 1) {
+      if (isActive) continue; // 分隔行还原成源码才改得动对齐；平时它压成零高
+      deco.push(Decoration.line({ class: "cm-md-table-sep" }).range(line.from));
+      deco.push(Decoration.replace({}).range(line.from, line.to));
+      continue;
+    }
+    let cls = "cm-md-table-row";
+    if (r === 0) cls += " cm-md-table-head";
+    if (r === rows.length - 1) cls += " cm-md-table-last";
+    if (isActive) cls += " cm-md-table-edit";
+    deco.push(Decoration.line({ class: cls }).range(line.from));
+    // 竖线不用 replace 抹掉，而是留着当零宽字符（`.cm-md-td-pipe`：颜色透明、字距抵掉宽度），
+    // 分割线上的 `|` 由 CSS 画（见主题里的 `.cm-md-td::after`）。
+    // 用 replace 的话，格子里末尾那个空格就成了行末空格被折叠掉，光标停在竖线前一个位置时
+    // 浏览器给的矩形是整个格子的右边缘（比文字右边出去一大截），看着就像光标跳去下一格；
+    // 竖线留着（不占宽）之后，空格不再是行末，光标就贴在文字边上。
+    // 藏字形别用字号 0：光标矩形的高度跟着该位字符的字号走，字号 0 会把光标压成 0 高、看不见。
+    for (const idx of parts[r].pipes) {
+      deco.push(Decoration.mark({ class: "cm-md-td-pipe" }).range(line.from + idx, line.from + idx + 1));
+    }
+    const pipeSet = new Set(parts[r].pipes);
+    for (let c = 0; c < cols; c++) {
+      let [a, b] = parts[r].segs[c];
+      // 单元格区间必须严格包住里面的行内标记，否则像 `|**x**|` 这种整格都是粗体的行，
+      // 两个标记区间完全相同，排序后谁在外层不确定，flex 项就可能落到内层 span 上、列宽失效。
+      // 每根竖线只归一个格子，格子区间之间不重叠（重叠会让右格的 span 嵌进左格里，列宽同样失效）。
+      // 归属定在「竖线归它右边那一格」：光标矩形按字符画出的位置走，竖线夹在两格的文字中间，
+      // 归左格时「过了竖线」那一步仍停在左格文字尾（实测 443，和竖线前一位同一个 x，看着像没动），
+      // 归右格后这一步直接落到右格内容开头，一次按键就跨一格。行尾那根没有右格可归，留给末格，
+      // 否则它成了行的直接子节点，多出一个匿名 flex 项、分走一列宽度。
+      // 反向（向左跨竖线）这一侧归谁都会留一次空步，由 arrowSkipPipe 的方向键补掉。
+      if (pipeSet.has(a - 1)) a -= 1;
+      if (c === cols - 1 && pipeSet.has(b)) b += 1;
+      let style = `flex:1 1 ${widths[c]}px`;
+      if (aligns[c]) style += `;text-align:${aligns[c]}`;
+      let cellCls = "cm-md-td";
+      if (c === 0) cellCls += " cm-md-td-first";
+      if (c === cols - 1) cellCls += " cm-md-td-last";
+      deco.push(
+        Decoration.mark({ class: cellCls, attributes: { style } }).range(line.from + a, line.from + b)
+      );
+    }
+  }
+}
+
+/**
+ * 表格行的竖线位置：这一行若属于「排成网格的表」，把竖线分成两类返回（文档绝对坐标）——
+ * `opens` 是每格开头那根（归右格），`closes` 是行尾那根（归末格，可能没有）。
+ * 规整判据与排版共用 tableShape；分隔行的竖线按源码显示，不参与。
+ */
+function gridPipesAt(state, pos) {
+  const doc = state.doc;
+  const line = doc.lineAt(pos);
+  const tree = syntaxTree(state);
+  let tableFrom = -1;
+  let tableTo = -1;
+  tree.iterate({
+    from: line.from,
+    to: Math.max(line.from, line.to - 1),
+    enter(node) {
+      if (node.name === "Table") {
+        // iterate 回调里的 node 是复用的临时对象，出了回调它的位置就不可信，这里只留数字
+        tableFrom = node.from;
+        tableTo = node.to;
+        return false;
+      }
+    },
+  });
+  if (tableFrom < 0) return { opens: [], closes: null };
+  const shape = tableShape(
+    doc,
+    doc.lineAt(tableFrom).number,
+    doc.lineAt(Math.max(tableFrom, tableTo - 1)).number
+  );
+  if (!shape) return { opens: [], closes: null };
+  const r = line.number - shape.rows[0].number;
+  if (r < 0 || r >= shape.rows.length || r === 1) return { opens: [], closes: null };
+  const pipes = shape.parts[r].pipes.map((i) => line.from + i);
+  const last = pipes[pipes.length - 1];
+  const trailing = last !== undefined && last === line.to - 1 ? last : null;
+  return { opens: trailing === null ? pipes : pipes.slice(0, -1), closes: trailing };
+}
+
+/**
+ * 方向键跨竖线：格子里那根竖线是零宽隐形的（见 addTableDecorations），它左右两个位置画出来的
+ * 光标矩形是同一个点，按一下看着像没动。跨到竖线上时就在同一方向再走一格：
+ * 向左跨每格开头那根（实测 1080.5 → 1080.5 → 763.7，中间那步空）；
+ * 向右只跨行尾那根（1110 → 1110 同理，跨过就出这一行）——格首那根不跨，
+ * 向右走到它右侧已经落在这一格内容的开头，本来就该停在那儿（用户 2026-12-06 定的口径）。
+ * 只在形状规整、真的排成网格的表里生效；分隔行的竖线是可见源码，也不跳。
+ */
+function arrowSkipPipe(view, dir, extend) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (state.selection.ranges.length > 1) return false;
+  // 有选区时只接管「继续往外扩」这一头（head 朝远离 anchor 的方向走）；
+  // 往回收的那一头按默认逐字退，别一退退两个字符
+  if (!range.empty && (range.head - range.anchor) * dir < 0) return false;
+  const line = state.doc.lineAt(range.head);
+  const crossed = dir > 0 ? range.head : range.head - 1;
+  if (crossed < line.from || crossed >= line.to) return false;
+  const pipes = gridPipesAt(state, range.head);
+  if (dir < 0 ? !pipes.opens.includes(crossed) : crossed !== pipes.closes) return false;
+  let pos = range.head + 2 * dir;
+  if (pos < line.from) pos = line.from;
+  else if (pos > line.to) {
+    if (line.number === state.doc.lines) return false;
+    pos = state.doc.line(line.number + 1).from;
+  }
+  view.dispatch({
+    selection: { anchor: extend ? range.anchor : pos, head: pos },
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+const gridArrowKeymap = Prec.high(
+  keymap.of([
+    { key: "ArrowRight", run: (view) => arrowSkipPipe(view, 1, false) },
+    { key: "ArrowLeft", run: (view) => arrowSkipPipe(view, -1, false) },
+    { key: "Shift-ArrowRight", run: (view) => arrowSkipPipe(view, 1, true) },
+    { key: "Shift-ArrowLeft", run: (view) => arrowSkipPipe(view, -1, true) },
+  ])
+);
+
+/**
  * Live preview: lines without the cursor render like the preview — markers are
- * replaced (hidden, or swapped for a list bullet). The line holding the cursor
- * or selection keeps its raw markers, dimmed, so they stay editable.
- * Fenced-code fences and image syntax stay visible; tables stay raw.
+ * replaced (hidden, or swapped for a list bullet), and `![alt](url)` is swapped
+ * for the picture itself (see `ImageWidget`). The line holding the cursor
+ * or selection keeps its raw markers, dimmed, so they stay editable. Fenced-code
+ * fences stay visible. Well-formed tables are laid out as a grid
+ * on every row, including the cursor row, where the dividers between adjacent
+ * cells are drawn with CSS instead of the raw pipe characters (see
+ * `addTableDecorations`).
  */
 function livePreviewPlugin() {
   const heading = (level) => Decoration.line({ class: "cm-md-h" + level });
@@ -336,10 +668,18 @@ function livePreviewPlugin() {
   const link = Decoration.mark({ class: "cm-md-link" });
   const quote = Decoration.line({ class: "cm-md-quote" });
   const taskLine = Decoration.line({ class: "cm-md-taskline" });
+  // 勾选后的删除线只罩文字（mark），不挂在整行上：text-decoration 挂在行上会
+  // 横穿勾选框和框前空格，看着像一条线压在方框下面。真 Notion 的删除线也在
+  // 文字块上、勾选框是兄弟节点（rnx 的 .notion-to-do-body）。
+  const taskDone = Decoration.mark({ class: "cm-md-taskdone" });
   const listLine = Decoration.line({ class: "cm-md-listline" });
+  // 空行与分割线各给一个行类，尺寸由宿主页样式表按 Notion 的值定（R:793-799、R:764-769）。
+  const blank = Decoration.line({ class: "cm-md-blank" });
+  const rule = Decoration.line({ class: "cm-md-hr" });
 
   function build(view) {
     const deco = [];
+    const tables = [];
     const doc = view.state.doc;
     const fm = matchFrontMatter(doc.toString());
     const fmTo = fm ? fm.to : -1;
@@ -405,8 +745,11 @@ function livePreviewPlugin() {
           const parent = node.node.parent ? node.node.parent.name : "";
           const lineNo = doc.lineAt(node.from).number;
           const isActive = active.has(lineNo);
-          if (name === "FencedCode") {
-            // Style the whole block like the preview's code box; when the
+          if (name === "Table") {
+            addTableDecorations(doc, view, node.from, node.to, active, tables);
+            return;
+          }
+          if (name === "FencedCode") {            // Style the whole block like the preview's code box; when the
             // cursor is elsewhere the fence lines render empty (below).
             const start = doc.lineAt(node.from).number;
             const end = doc.lineAt(Math.max(node.from, node.to - 1)).number;
@@ -423,7 +766,9 @@ function livePreviewPlugin() {
             else deco.push(Decoration.replace({}).range(node.from, node.to));
             return;
           }
-          const m = /^ATXHeading([1-6])$/.exec(name);
+          // ATX（# 号）和 setext（文字下面画 === / ---）都要认：只认 ATX 的话，
+          // setext 的下划线走下面 HeaderMark 那条被藏掉，标题行却没样式——看着就是「下划线没了」。
+          const m = /^(?:ATX|Setext)Heading([1-6])$/.exec(name);
           if (m) {
             deco.push(heading(+m[1]).range(doc.lineAt(node.from).from));
             return;
@@ -444,7 +789,9 @@ function livePreviewPlugin() {
                 side: -1,
               }).range(node.from)
             );
-            marker(node.from, node.to);
+            // 连 `[x]` 后面那个空格一起吃：不吃的话选框与文字之间会多出 4px，
+            // 勾选后的删除线也会画进这段空格里。活动行仍走下方的 markDim 原样显示。
+            marker(node.from, node.to, true);
             return;
           }
           if (name === "ListMark") {
@@ -452,7 +799,11 @@ function livePreviewPlugin() {
             if (isActive) {
               deco.push(markDim.range(node.from, node.to));
             } else if (taskLines.has(lineNo)) {
-              deco.push(Decoration.replace({}).range(node.from, node.to));
+              // 任务行把符号后的空格一起收掉，选框才和列表符号落在同一条缩进线上。
+              const line = doc.lineAt(node.from);
+              let end = node.to;
+              while (end < line.to && /[ \t]/.test(line.text[end - line.from])) end++;
+              deco.push(Decoration.replace({}).range(node.from, end));
             } else {
               const label = /^[-*+]$/.test(text) ? "•" : text;
               // The space after the bullet is replaced too, so the widget's
@@ -475,6 +826,23 @@ function livePreviewPlugin() {
               else deco.push(Decoration.replace({}).range(node.from, node.to));
             } else {
               marker(node.from, node.to);
+            }
+            return;
+          }
+          if (name === "Image") {
+            const raw = doc.sliceString(node.from, node.to);
+            const target = imageTarget(raw);
+            // 链接套图片 `[![图](i)](链接)` 不做 widget：两层替换区间会重叠，CodeMirror 不允许。
+            // 光标在这一行时也走源码（子节点的既有样式），跟其它标记同一套约定。
+            if (target && parent !== "Link" && !isActive) {
+              const imageLine = doc.lineAt(node.from);
+              const standalone = imageLine.text.trim() === raw.trim();
+              deco.push(
+                Decoration.replace({
+                  widget: new ImageWidget(target.src, target.alt, standalone, target.title),
+                }).range(node.from, node.to)
+              );
+              return false;
             }
             return;
           }
@@ -520,7 +888,15 @@ function livePreviewPlugin() {
             return;
           }
           if (name === "Task") {
-            deco.push(taskLine.range(doc.lineAt(node.from).from));
+            const line = doc.lineAt(node.from);
+            deco.push(taskLine.range(line.from));
+            const tm = /^\s*[-*+]\s+\[([ xX])\]/.exec(line.text);
+            if (tm && tm[1] !== " " && !active.has(line.number)) {
+              // 从标记与空格之后开始罩删除线，勾选框不沾（见 taskDone 的注释）。
+              let start = line.from + tm[0].length;
+              while (start < line.to && /[ \t]/.test(line.text[start - line.from])) start++;
+              if (start < line.to) deco.push(taskDone.range(start, line.to));
+            }
             return;
           }
           if (name === "Blockquote") {
@@ -529,9 +905,20 @@ function livePreviewPlugin() {
             for (let n = start; n <= end; n++) {
               deco.push(quote.range(doc.line(n).from));
             }
+            return;
+          }
+          if (name === "HorizontalRule") {
+            deco.push(rule.range(doc.lineAt(node.from).from));
           }
         },
       });
+
+      // 空行单独一行（`line.from === line.to`）：Notion 的空白块只占 1rem 高（R:793-799），
+      // 不跟着正文行高撑满，宿主页按 .cm-md-blank 收高度。
+      for (let n = doc.lineAt(from).number; n <= doc.lineAt(Math.min(to, doc.length)).number; n++) {
+        const line = doc.line(n);
+        if (line.from === line.to) deco.push(blank.range(line.from));
+      }
 
       // ==highlight== (Obsidian/pandoc-style; not in GFM / lezer markdown)
       const chunk = doc.sliceString(from, to);
@@ -563,7 +950,8 @@ function livePreviewPlugin() {
       );
     }
 
-    return Decoration.set(deco, true);
+    // 表格的装饰是一次性按整表推的，顺序和语法树遍历交错，得连它一起排序。
+    return Decoration.set(tables.length ? deco.concat(tables) : deco, true);
   }
 
   return ViewPlugin.fromClass(
@@ -606,12 +994,127 @@ function createEditor(parent, opts = {}) {
           color: "var(--text)",
           fontFamily: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif',
         },
-        ".cm-content": { fontFamily: "inherit", caretColor: "var(--accent)" },
-        ".cm-scroller": { fontFamily: "inherit" },
+        // 手机上两处：点按不留灰色方块；关掉 WebView 的字号自动放大，否则正文会被按屏宽拉大。
+        ".cm-content": {
+          fontFamily: "inherit",
+          caretColor: "var(--accent)",
+          "-webkit-tap-highlight-color": "transparent",
+          "-webkit-text-size-adjust": "100%",
+        },
+        // 编辑栏滚到自己的头尾就停住，不把滚动传给页面，否则安卓上能拽出下拉刷新。
+        ".cm-scroller": { fontFamily: "inherit", overscrollBehaviorY: "contain" },
         ".cm-gutters": { backgroundColor: "transparent", color: "var(--dim)", border: "none" },
         ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--chip) 55%, transparent)" },
-        ".cm-md-wiki": { color: "var(--accent)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "pointer" },
+        // 链接与 wiki 的淡、下边框、过渡都在宿主页按 .notion-link 写（R:772-787），
+        // 这里只留「能点」这一条，颜色跟正文一致。
+        ".cm-md-wiki": { color: "inherit", textDecoration: "none", cursor: "pointer" },
         ".cm-md-frontmatter": { color: "var(--dim)", fontWeight: "400", fontSize: "1em", opacity: 0.92 },
+        // 源码模式的表格：数值取 rnx 的 .notion-simple-table（14px，R:3014-3019）与 td（8px 8px，R:3032-3036），
+        // 格子里再叠一层正文块的 3px（R:919），于是竖向净留白 11px、横向 10px，和渲染视图一致。
+        // 布局方式跟 Notion 自己的表格块同一套（行 flex + 单元格右边线，rnx styles.css:1672/:1677）。
+        // 选择器多带一个 .cm-line：宿主页给 `.cm-line` 加了 3px 上下留白（两枚类），
+        // 不带的话主题里两枚类的规则压不住它，行高会多出 6px。
+        ".cm-line.cm-md-table-row": {
+          display: "flex",
+          flexWrap: "nowrap",
+          alignItems: "stretch",
+          padding: "3px 0",
+          fontSize: "14px",
+          lineHeight: "1.5",
+        },
+        ".cm-line.cm-md-table-row .cm-md-td": {
+          boxSizing: "border-box",
+          minWidth: "0",
+          padding: "8px 10px",
+          borderTop: "1px solid var(--line, rgba(135, 131, 120, 0.25))",
+          borderLeft: "1px solid var(--line, rgba(135, 131, 120, 0.25))",
+          overflowWrap: "break-word",
+        },
+        ".cm-line.cm-md-table-row .cm-md-td-last": {
+          borderRight: "1px solid var(--line, rgba(135, 131, 120, 0.25))",
+        },
+        // 竖线字符留着但不显示也不占宽（做法见 addTableDecorations）。
+        // 不能用 font-size:0：光标矩形的高度跟着这一位上字符的字号走，字号 0 时光标画成 0 高，
+        // 跨竖线那一步光标就“看不见”了。字号留正常，颜色透明，再用 -1em 字距把字形自己的advance 抵掉，
+        // 竖线 span 自己的宽度被夹成 0，不挤格子，也不影响后面的内容（字距只作用在这个 span 内部）。
+        // 竖线 span 里面还套着一层语法高亮给的 span（自带灰色），只染外层遮不住字形，所以连直接子层一起压掉。
+        ".cm-line.cm-md-table-row .cm-md-td-pipe, .cm-line.cm-md-table-row .cm-md-td-pipe > *": {
+          color: "transparent",
+          letterSpacing: "-1em",
+        },
+        ".cm-line.cm-md-table-head": { background: "var(--chip, rgba(135, 131, 120, 0.15))", fontWeight: "500" },
+        ".cm-line.cm-md-table-last .cm-md-td": {
+          borderBottom: "1px solid var(--line, rgba(135, 131, 120, 0.25))",
+        },
+        // 编辑行（光标所在那一行）：相邻格之间那根 1px 线让位给一个「画出来的」竖线。
+        // 端头也一样透明——口径是「`|` 替代边线」，不在表格外框上开例外（用户 2026-12-06 定）。
+        // 四枚类比上面那些三枚类的边框规则更 specific，颜色才改得动（不靠样式表的书写顺序）。
+        ".cm-line.cm-md-table-row.cm-md-table-edit .cm-md-td": {
+          position: "relative",
+          borderRightColor: "transparent",
+          borderLeftColor: "transparent",
+        },
+        // 分割线上的 `|` 由 CSS 画（content 里那个竖线），真实竖线字符仍按其它行的做法藏掉。
+        // 每格只在自己右边缘画一根，加上首格开头那根，正好覆盖 cols+1 个边界；
+        // 绝对定位不占行宽，垂直居中所以比 1px 边线短，看着像「这一行在编辑」的记号。
+        // 之所以不用真实字符摆到线上：CM6 的光标矩形按字符画出来的位置算，
+        // 字符一旦被钉到分割线，光标走到它上面就跳到格子另一头，和文字之间拉出大空隙。
+        ".cm-line.cm-md-table-edit .cm-md-td::after": {
+          content: '"|"',
+          position: "absolute",
+          right: "0",
+          top: "50%",
+          transform: "translateY(-50%)",
+          opacity: "0.35",
+        },
+        ".cm-line.cm-md-table-edit .cm-md-td-first::before": {
+          content: '"|"',
+          position: "absolute",
+          left: "0",
+          top: "50%",
+          transform: "translateY(-50%)",
+          opacity: "0.35",
+        },
+        // 分隔行不占高度：表头下面那条线由首个数据行的上边线提供。
+        ".cm-line.cm-md-table-sep": {
+          height: "0",
+          padding: "0",
+          lineHeight: "0",
+          fontSize: "0",
+          overflow: "hidden",
+        },
+        // 图片（ImageWidget 的产物）。外层盒子管排版，<img> 只管图本身。
+        // 尺寸照 Notion 的图块：`display:block` + 圆角 1px（rnx styles.css:1169-1172），
+        // 上下留白不另加——每行本身已有 3px（同 rnx :152 `.notion > * { padding: 3px 0 }` 的块间距）。
+        // 高度不夹：两份本地来源里正文图都没有 max-height（只有页封面 30vh，rnx :561-568），
+        // 所以长图就按栏宽排成长条；Notion 客户端对超长截图另有「缩略＋点开看全图」，本机没有对应数值，暂不复刻。
+        ".cm-md-img-box": { display: "inline-block", verticalAlign: "middle", maxWidth: "100%" },
+        ".cm-md-img-box-block": { display: "block", margin: "0" },
+        ".cm-md-img": { display: "block", maxWidth: "100%", height: "auto", borderRadius: "1px" },
+        // Notion 的图全是块，没有「夹在一句话里」这一档，本地来源也就没有行内图的尺寸。
+        // 这里按正文行高夹住（rnx :143-144 是 16px/1.5），免得一枚小图标把整行撑成半屏高。
+        ".cm-md-img-box:not(.cm-md-img-box-block) .cm-md-img": { maxHeight: "1.5em" },
+        // 加载失败：只留一块灰底小牌写 alt，不显示地址、不显示错误码（诊断信息进控制台，不进界面）。
+        // 底色用正文行内代码那块灰（rnx :841），字是图注那档 14px（rnx :1175-1182），圆角跟图一致 1px。
+        // 两枚类是为了压过 .cm-md-img-box-block 的 display:block——块级盒子宽度会填满整列，
+        // 一张挂掉的图就撑成一条通栏灰带；这里要的是贴着 alt 文字的小框。
+        ".cm-md-img-box.cm-md-img-error": {
+          display: "inline-block",
+          width: "auto",
+          maxWidth: "100%",
+          minWidth: "120px",
+          padding: "6px 10px",
+          boxSizing: "border-box",
+          borderRadius: "1px",
+          background: "var(--chip, rgba(135, 131, 120, 0.15))",
+          color: "var(--dim)",
+          fontSize: "0.875em",
+        },
+        ".cm-md-img-error .cm-md-img": { display: "none" },
+        // 手指端把任务方框抬到能按准的尺寸；正文里其它东西不动，免得排版跟着变。
+        "@media (pointer: coarse)": {
+          ".cm-md-task": { width: "22px", height: "22px" },
+        },
       }
     : {
         "&": {
@@ -619,8 +1122,15 @@ function createEditor(parent, opts = {}) {
           color: "var(--text)",
           fontFamily: 'ui-monospace, "Cascadia Code", Consolas, monospace',
         },
-        ".cm-content": { fontFamily: "inherit", caretColor: "var(--accent)" },
-        ".cm-scroller": { fontFamily: "inherit" },
+        // 手机上两处：点按不留灰色方块；关掉 WebView 的字号自动放大，否则正文会被按屏宽拉大。
+        ".cm-content": {
+          fontFamily: "inherit",
+          caretColor: "var(--accent)",
+          "-webkit-tap-highlight-color": "transparent",
+          "-webkit-text-size-adjust": "100%",
+        },
+        // 编辑栏滚到自己的头尾就停住，不把滚动传给页面，否则安卓上能拽出下拉刷新。
+        ".cm-scroller": { fontFamily: "inherit", overscrollBehaviorY: "contain" },
         ".cm-gutters": { backgroundColor: "transparent", color: "var(--dim)", border: "none" },
         ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--chip) 55%, transparent)" },
       };
@@ -630,6 +1140,7 @@ function createEditor(parent, opts = {}) {
         markdown({ extensions: [GFM] }),
         syntaxHighlighting(noteHighlightStyle(dark), { fallback: false }),
         liveComp.of([livePreviewPlugin()]),
+        gridArrowKeymap,
       ]
     : lang
       ? [lang, syntaxHighlighting(codeHighlightStyle(dark), { fallback: false })]

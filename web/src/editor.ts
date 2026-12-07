@@ -9,12 +9,11 @@ export interface EditorHandle {
   setDoc(text: string): void;
   focus(): void;
   destroy(): void;
-  view?: { requestMeasure(): void };
+  view?: { requestMeasure(): void; scrollDOM: HTMLElement };
 }
 
 export interface EditorBundle {
   createEditor(parent: HTMLElement, options: EditorOptions): EditorHandle;
-  renderMarkdown(src: string): string;
 }
 
 declare global {
