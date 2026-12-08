@@ -1,6 +1,15 @@
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
-import { EditorState, Compartment, ChangeSet, Prec } from "@codemirror/state";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { EditorState, Compartment, ChangeSet, Prec, Transaction } from "@codemirror/state";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  redo as redoCommand,
+  redoDepth,
+  undo as undoCommand,
+  undoDepth,
+} from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
@@ -140,6 +149,28 @@ function matchFrontMatter(src) {
   return null;
 }
 
+/**
+ * 标题位（用户 2026-12-07 定：标题与文件名分开）。
+ * 笔记标题＝正文第一块若是 ATX 一级标题（`# 文字`）；显示时不画 `#`，可以就地编辑。
+ * 没有这一行时编辑器显示浅灰「无标题」占位——占位只是画面，不写进文件。
+ * 返回 `{ line, title, markEnd, empty }`：`line` 是标题位所在行（front matter 之后第一行），
+ * `title` 表示这行确实是 `# ` 一级标题，`markEnd` 是 `#` 与其后空格结束的位置，
+ * `empty` 表示标题行存在但没有文字。
+ *
+ * 只认 ATX：setext（文字下面画 ===）的画线行是独立一行，藏掉它会在标题下留一行空白，
+ * 所以首块是 setext 一级标题时仍按普通一级标题渲染，标题位显示占位。
+ */
+function titleSlot(doc, fm) {
+  const line = doc.lineAt(fm ? Math.min(fm.to, doc.length) : 0);
+  const open = /^#(?!#)(?:[ \t]+|$)/.exec(line.text);
+  if (!open) {
+    return { line, title: false, markEnd: line.from, empty: false };
+  }
+  let markEnd = line.from + open[0].length;
+  while (markEnd < line.to && /[ \t]/.test(line.text[markEnd - line.from])) markEnd++;
+  return { line, title: true, markEnd, empty: markEnd >= line.to };
+}
+
 function extractWikiLinks(src) {
   const out = [];
   const re = /\[\[([^\]]+)\]\]/g;
@@ -181,7 +212,7 @@ function noteHighlightStyle(dark) {
     { tag: tags.link, textDecoration: "none", class: "cm-md-link" },
     { tag: tags.url, textDecoration: "none", class: "cm-md-link" },
     { tag: [tags.link, tags.url, tags.heading, tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], textDecoration: "none" },
-    { tag: tags.monospace, fontFamily: "ui-monospace, Consolas, monospace" },
+    { tag: tags.monospace, fontFamily: "inherit" },
     { tag: tags.contentSeparator, color: mute },
     { tag: tags.meta, color: mute },
     { tag: tags.comment, color: comment, fontStyle: "italic" },
@@ -320,17 +351,54 @@ class ListMarkWidget extends WidgetType {
 }
 
 /**
+ * 「无标题」占位：只是画面，不在文档里，所以删不掉、保存也不带它。
+ * `block` 为真＝首行不是 `# ` 标题，占位单独占一行浮在正文上方；
+ * 为假＝标题行存在但没写字，占位接在藏掉的 `# ` 后面。
+ * 点占位由控件自己的 mousedown 把光标送到标题位（`pos`），接着打字就起标题（见 createEditor 的 inputHandler）。
+ */
+class TitlePlaceholderWidget extends WidgetType {
+  constructor(block, pos) {
+    super();
+    this.block = block;
+    this.pos = pos;
+  }
+
+  eq(other) {
+    return other.block === this.block && other.pos === this.pos;
+  }
+
+  toDOM(view) {
+    const el = document.createElement(this.block ? "div" : "span");
+    el.className = this.block ? "cm-md-title-ph cm-md-title-ph-block" : "cm-md-title-ph";
+    el.textContent = "无标题";
+    // 控件里的坐标不一定映射回文档位置（块级占位画在行元素内部），所以自己把光标送到标题位。
+    el.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      view.focus();
+      view.dispatch({ selection: { anchor: this.pos } });
+    });
+    return el;
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/**
  * 非编辑行的图片：把 `![alt](url)` 整段换成真图。
- * 点它会把手感送进这一行（鼠标交给 CM，触摸自己补），于是照 live preview 的既有约定塌回源码，
- * 地址就能直接改。图没加载出来时保留 alt，不显示地址或错误码。
+ * 点图不再进编辑（用户 2026-12-07 定）：改为在图右上角亮出「编辑」按钮，点它才把手感送进这一行，
+ * 于是照 live preview 的既有约定塌回源码，地址能直接改。图没加载出来时保留 alt，不显示地址或错误码。
  */
 class ImageWidget extends WidgetType {
-  constructor(src, alt, block, title) {
+  constructor(src, alt, block, title, pos) {
     super();
     this.src = src;
     this.alt = alt;
     this.block = block;
     this.title = title;
+    this.pos = pos;
   }
 
   eq(other) {
@@ -338,7 +406,8 @@ class ImageWidget extends WidgetType {
       other.src === this.src &&
       other.alt === this.alt &&
       other.block === this.block &&
-      other.title === this.title
+      other.title === this.title &&
+      other.pos === this.pos
     );
   }
 
@@ -364,16 +433,18 @@ class ImageWidget extends WidgetType {
       box.append(document.createTextNode(this.alt || "图片未加载"));
       view.requestMeasure();
     });
-    box.append(img);
-    // 手指点图不塌回源码：CM 把触摸合成出来的 mousedown 认作「触摸交互」放行给浏览器，
-    // 浏览器又没法把光标放进这枚替换件里。所以按触摸坐标自己取文档位置补上（鼠标端仍走 CM 那套）。
-    box.addEventListener("pointerup", (event) => {
-      if (event.pointerType !== "touch") return;
-      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-      if (pos == null) return;
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "cm-md-img-edit";
+    edit.textContent = "编辑";
+    edit.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
       view.focus();
-      view.dispatch({ selection: { anchor: pos } });
+      view.dispatch({ selection: { anchor: this.pos }, scrollIntoView: true });
     });
+    box.append(img, edit);
+    ensureImageGuard(view);
     img.src = this.src;
     return box;
   }
@@ -383,9 +454,43 @@ class ImageWidget extends WidgetType {
     return this.block ? 200 : 24;
   }
 
+  // 事件归我们（见 ensureImageGuard），别让编辑器把光标送进这一行。
   ignoreEvent() {
-    return false;
+    return true;
   }
+}
+
+/**
+ * 「哪张图亮着编辑按钮」是画面状态，不进文档，也不进 CodeMirror 的 state：
+ * 类名挂在盒子自己身上。监听必须挂在 window 而不是盒子上——控件 DOM 在装饰重建时会被复用，
+ * 控件收不到「点到别处去了」这件事；一个编辑器实例只挂一次。
+ */
+const imageGuardViews = new WeakSet();
+
+function clearImageSelection(view) {
+  for (const box of view.dom.querySelectorAll(".cm-md-img-selected")) {
+    box.classList.remove("cm-md-img-selected");
+  }
+}
+
+function ensureImageGuard(view) {
+  if (imageGuardViews.has(view)) return;
+  imageGuardViews.add(view);
+  window.addEventListener("mousedown", (event) => {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    const box = target.closest(".cm-md-img-box");
+    if (!box || !view.dom.contains(box)) {
+      clearImageSelection(view);
+      return;
+    }
+    // 挡住浏览器默认的光标落点：点图不该把光标送进那一行（触摸端合成出来的 mousedown 同样走到这里）。
+    event.preventDefault();
+    if (target.closest(".cm-md-img-edit")) return;
+    const wasSelected = box.classList.contains("cm-md-img-selected");
+    clearImageSelection(view);
+    if (!wasSelected) box.classList.add("cm-md-img-selected");
+  });
 }
 
 /**
@@ -406,6 +511,35 @@ function imageTarget(raw) {
   // m[0] 停在地址末尾，所以从它后面找标题：允许可选空白，再要一对配对的引号。
   const quoted = /^\s+(["'])((?:\\.|(?!\1)[^\\])*)\1/.exec(raw.slice(m.index + m[0].length));
   return { src, alt: m[1], title: quoted ? quoted[2].replace(/\\(.)/g, "$1") : "" };
+}
+
+/**
+ * 链接地址能不能点。脚本类协议（javascript: 等）与 data: 一律不给点，
+ * 其余原样交给宿主：`#锚点`、`./另一篇.md`、`notes/a.md` 都是宿主说了算的相对地址。
+ * 取不到地址（引用式 `[文字][ref]` 的定义没解析）返回 null，链接保持不可点。
+ */
+function clickableHref(raw) {
+  const src = (raw || "").trim();
+  if (!src || /^(?:javascript|vbscript|file|data):/i.test(src)) return null;
+  return src;
+}
+
+/**
+ * 取一段链接文本的目标地址，只读原文、不查语法树（iterate 回调里游标是复用的，
+ * 用它再走子节点会把整棵树的遍历弄坏）。
+ * `<https://…>` 整段就是地址；`[文字](地址 "标题")` 取最后一个 `](` 后面那段——
+ * 用最后一个是因为链接套图片 `[![图](图片)](地址)` 时前一个 `](` 属于里面那枚图。
+ * 引用式 `[文字][编号]` 没有 `](`，返回 null，保持不可点（要查定义才知道地址）。
+ */
+function linkHref(raw) {
+  const angle = /^<((?:\\.|[^>\\])*)>$/.exec(raw);
+  if (angle) return clickableHref(angle[1].replace(/\\(.)/g, "$1"));
+  const at = raw.lastIndexOf("](");
+  if (at < 0) return null;
+  const rest = raw.slice(at + 2);
+  const bracket = /^<((?:\\.|[^>\\])*)>/.exec(rest);
+  const bare = /^([^)\s]*)/.exec(rest);
+  return clickableHref(bracket ? bracket[1].replace(/\\(.)/g, "$1") : bare ? bare[1] : "");
 }
 
 /**
@@ -666,6 +800,10 @@ function livePreviewPlugin() {
   const strike = Decoration.mark({ class: "cm-md-strike" });
   const highlight = Decoration.mark({ class: "cm-md-highlight" });
   const link = Decoration.mark({ class: "cm-md-link" });
+  // 有地址的链接把地址挂在 data-href 上，点击处理器按这个属性决定跳不跳；
+  // CodeMirror 里不是真的 `<a>`，浏览器自己开不了，只能靠属性认。
+  const linked = (href) =>
+    href ? Decoration.mark({ class: "cm-md-link", attributes: { "data-href": href } }) : link;
   const quote = Decoration.line({ class: "cm-md-quote" });
   const taskLine = Decoration.line({ class: "cm-md-taskline" });
   // 勾选后的删除线只罩文字（mark），不挂在整行上：text-decoration 挂在行上会
@@ -683,6 +821,7 @@ function livePreviewPlugin() {
     const doc = view.state.doc;
     const fm = matchFrontMatter(doc.toString());
     const fmTo = fm ? fm.to : -1;
+    const slot = titleSlot(doc, fm);
 
     const active = new Set();
     for (const range of view.state.selection.ranges) {
@@ -770,10 +909,26 @@ function livePreviewPlugin() {
           // setext 的下划线走下面 HeaderMark 那条被藏掉，标题行却没样式——看着就是「下划线没了」。
           const m = /^(?:ATX|Setext)Heading([1-6])$/.exec(name);
           if (m) {
-            deco.push(heading(+m[1]).range(doc.lineAt(node.from).from));
+            const level = +m[1];
+            const headLine = doc.lineAt(node.from);
+            // 标题位那一行不套 h1 的字号，改套标题样式（40px/700，见主题里的 .cm-md-title）。
+            if (level === 1 && slot.title && headLine.number === slot.line.number) {
+              deco.push(Decoration.line({ class: "cm-md-title" }).range(headLine.from));
+            } else {
+              deco.push(heading(level).range(headLine.from));
+            }
             return;
           }
           if (name === "HeaderMark" || name === "QuoteMark") {
+            if (name === "HeaderMark" && slot.title && doc.lineAt(node.from).number === slot.line.number) {
+              // 标题的 `# ` 常驻隐藏（用户 2026-12-07 定：标题不显示 #），光标停在标题行也不露出来。
+              // 与正文其它标记不同：其它标记只在光标离开该行时藏，标题位没有可露出的写法。
+              const line = doc.lineAt(node.from);
+              let end = node.to;
+              while (end < line.to && /[ \t]/.test(line.text[end - line.from])) end++;
+              deco.push(Decoration.replace({}).range(node.from, end));
+              return;
+            }
             marker(node.from, node.to, true);
             return;
           }
@@ -839,7 +994,7 @@ function livePreviewPlugin() {
               const standalone = imageLine.text.trim() === raw.trim();
               deco.push(
                 Decoration.replace({
-                  widget: new ImageWidget(target.src, target.alt, standalone, target.title),
+                  widget: new ImageWidget(target.src, target.alt, standalone, target.title, node.from),
                 }).range(node.from, node.to)
               );
               return false;
@@ -857,14 +1012,25 @@ function livePreviewPlugin() {
           }
           if (name === "URL") {
             if (inWiki(node.from, node.to)) return;
+            // 图片地址（`![alt](url)` 里那段）只是显示成链接色，不给点：点它是编辑图片的事。
             if (parent === "Image") deco.push(link.range(node.from, node.to));
             else if (parent === "Link") marker(node.from, node.to);
-            else deco.push(link.range(node.from, node.to));
+            else
+              deco.push(
+                linked(clickableHref(doc.sliceString(node.from, node.to))).range(node.from, node.to)
+              );
             return;
           }
           if (name === "Link" || name === "Autolink") {
             if (inWiki(node.from, node.to)) return;
-            deco.push(link.range(node.from, node.to));
+            deco.push(linked(linkHref(doc.sliceString(node.from, node.to))).range(node.from, node.to));
+            return;
+          }
+          if (name === "LinkTitle") {
+            // 标题（`[文字](地址 "悬停提示")` 那段）不是正文：非活动行连它前面那个分隔空格一起
+            // 藏掉，否则渲染出来的链接后面挂着 `"悬停提示"`。光标在这一行时按源码显示。
+            const space = doc.sliceString(node.from - 1, node.from) === " " ? node.from - 1 : node.from;
+            marker(space, node.to);
             return;
           }
           if (name === "StrongEmphasis") {
@@ -950,6 +1116,20 @@ function livePreviewPlugin() {
       );
     }
 
+    // 标题位占位（画面，不进文档）：标题行空着 → 占位接在藏掉的 `# ` 后面；
+    // 首行不是 `# ` → 占位自己占一行，浮在正文上方。
+    if (slot.title) {
+      if (slot.empty) {
+        deco.push(
+          Decoration.widget({ widget: new TitlePlaceholderWidget(false, slot.markEnd), side: 1 }).range(slot.markEnd)
+        );
+      }
+    } else {
+      deco.push(
+        Decoration.widget({ widget: new TitlePlaceholderWidget(true, slot.line.from), side: -1 }).range(slot.line.from)
+      );
+    }
+
     // 表格的装饰是一次性按整表推的，顺序和语法树遍历交错，得连它一起排序。
     return Decoration.set(tables.length ? deco.concat(tables) : deco, true);
   }
@@ -972,17 +1152,58 @@ function livePreviewPlugin() {
 /**
  * @param {HTMLElement} parent
  * @param {{ doc?: string, kind?: "markdown"|"plain", format?: string,
- *           onChange?: (text: string) => void, onFormats?: (fmt: object) => void }} opts
+ *           onChange?: (text: string) => void, onFormats?: (fmt: object) => void,
+ *           onOpenLink?: (t: { href: string|null, wiki: string|null, from: number }) => void }} opts
  */
 function createEditor(parent, opts = {}) {
   const liveComp = new Compartment();
+  // 撤销记录装进隔间：换一篇文档时重配一次（先撤掉再装回），整份记录清空，
+  // 上一篇的步骤不会退进这一篇。
+  const historyComp = new Compartment();
   let onChange = opts.onChange || null;
   let onFormats = opts.onFormats || null;
+  let onHistory = opts.onHistory || null;
   const kind = opts.kind === "plain" ? "plain" : "markdown";
   const isMd = kind === "markdown";
+  // 一次鼠标按下的上下文，用来在 click 时分辨「点一下」和「按住拖动选字」。
+  let linkGesture = null;
 
   function emitFormats(state) {
     if (onFormats) onFormats(isMd ? detectFormats(state) : {});
+  }
+
+  /** 撤销/重做栈里有没有东西，宿主按钮据此置灰；只随文档变化而变，选区动不影响。 */
+  function emitHistory(state) {
+    if (!onHistory) return;
+    onHistory({ undo: undoDepth(state) > 0, redo: redoDepth(state) > 0 });
+  }
+
+  /** 命中的是哪段链接：地址挂在 data-href，wiki 挂在 data-wiki，二者取其一。 */
+  function linkTargetAt(view, x, y) {
+    const hit = document.elementFromPoint(x, y);
+    const link = hit instanceof Element ? hit.closest("[data-href],[data-wiki]") : null;
+    if (!link || !view.dom.contains(link)) return null;
+    const href = link.getAttribute("data-href");
+    const wiki = link.getAttribute("data-wiki");
+    if (href == null && wiki == null) return null;
+    return { href, wiki, from: view.posAtDOM(link, 0) };
+  }
+
+  /** 光标不在这段链接所在的那一行，才算「点链接」；正在编辑那一行时点击照常落光标。 */
+  function idleLinkLine(view, g) {
+    const line = view.state.doc.lineAt(g.target.from);
+    return g.sel.from > line.to || g.sel.to < line.from;
+  }
+
+  function openLinkTarget(target) {
+    if (typeof opts.onOpenLink === "function") {
+      opts.onOpenLink(target);
+      return;
+    }
+    // 宿主没接管时只处理能直接交给浏览器的地址；wiki 要查笔记在哪，编辑器自己不知道。
+    if (target.href && /^(?:https?:|mailto:)/i.test(target.href)) {
+      window.open(target.href, "_blank", "noopener");
+    }
   }
 
   const dark = isDarkUi();
@@ -992,7 +1213,7 @@ function createEditor(parent, opts = {}) {
         "&": {
           backgroundColor: "transparent",
           color: "var(--text)",
-          fontFamily: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif',
+          fontFamily: "inherit",
         },
         // 手机上两处：点按不留灰色方块；关掉 WebView 的字号自动放大，否则正文会被按屏宽拉大。
         ".cm-content": {
@@ -1006,9 +1227,34 @@ function createEditor(parent, opts = {}) {
         ".cm-gutters": { backgroundColor: "transparent", color: "var(--dim)", border: "none" },
         ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--chip) 55%, transparent)" },
         // 链接与 wiki 的淡、下边框、过渡都在宿主页按 .notion-link 写（R:772-787），
-        // 这里只留「能点」这一条，颜色跟正文一致。
+        // 这里只留「能点」这一条，颜色跟正文一致。带地址的链接（data-href）才给手型；
+        // 引用式 `[文字][编号]` 取不到地址、图片的地址那两处仍是正文光标，点了只落光标。
         ".cm-md-wiki": { color: "inherit", textDecoration: "none", cursor: "pointer" },
+        ".cm-md-link[data-href]": { color: "inherit", textDecoration: "none", cursor: "pointer" },
         ".cm-md-frontmatter": { color: "var(--dim)", fontWeight: "400", fontSize: "1em", opacity: 0.92 },
+        // 标题位：数值取 rnx 的 .notion-title（2.5em＝40px、行高 1.2、下边距 20px，R:478-484），
+        // 字重跟参考仓覆盖的 700（I:884；2026-12-07 实测今日 notion.site 页标题也是 40px/700）。
+        // 上边距不在这里给：正文画布顶部已按 48px 留白（R:616），标题就是那行的第一块。
+        ".cm-line.cm-md-title": {
+          fontSize: "40px",
+          lineHeight: "1.2",
+          fontWeight: "700",
+          color: "var(--ink, var(--text))",
+          paddingTop: "0",
+          paddingBottom: "20px",
+        },
+        // 「无标题」占位只是画面，用三级灰（跟 front matter、次要文字同一档 var(--dim)）。
+        ".cm-md-title-ph": { color: "var(--dim)" },
+        // 首行不是 `# ` 时占位自己占一行，字号跟标题一致，才看得出那是标题位。
+        ".cm-md-title-ph-block": {
+          display: "block",
+          fontSize: "40px",
+          lineHeight: "1.2",
+          fontWeight: "700",
+          color: "var(--dim)",
+          paddingTop: "0",
+          paddingBottom: "20px",
+        },
         // 源码模式的表格：数值取 rnx 的 .notion-simple-table（14px，R:3014-3019）与 td（8px 8px，R:3032-3036），
         // 格子里再叠一层正文块的 3px（R:919），于是竖向净留白 11px、横向 10px，和渲染视图一致。
         // 布局方式跟 Notion 自己的表格块同一套（行 flex + 单元格右边线，rnx styles.css:1672/:1677）。
@@ -1088,12 +1334,22 @@ function createEditor(parent, opts = {}) {
         // 上下留白不另加——每行本身已有 3px（同 rnx :152 `.notion > * { padding: 3px 0 }` 的块间距）。
         // 高度不夹：两份本地来源里正文图都没有 max-height（只有页封面 30vh，rnx :561-568），
         // 所以长图就按栏宽排成长条；Notion 客户端对超长截图另有「缩略＋点开看全图」，本机没有对应数值，暂不复刻。
-        ".cm-md-img-box": { display: "inline-block", verticalAlign: "middle", maxWidth: "100%" },
+        ".cm-md-img-box": {
+          display: "inline-block",
+          verticalAlign: "middle",
+          maxWidth: "100%",
+          position: "relative",
+        },
         ".cm-md-img-box-block": { display: "block", margin: "0" },
         ".cm-md-img": { display: "block", maxWidth: "100%", height: "auto", borderRadius: "1px" },
         // Notion 的图全是块，没有「夹在一句话里」这一档，本地来源也就没有行内图的尺寸。
         // 这里按正文行高夹住（rnx :143-144 是 16px/1.5），免得一枚小图标把整行撑成半屏高。
         ".cm-md-img-box:not(.cm-md-img-box-block) .cm-md-img": { maxHeight: "1.5em" },
+        // 行内图里那块图改成 inline-block：`.cm-md-img` 本身是 block，会把选中后亮出的「编辑」按钮挤到下一行去。
+        ".cm-md-img-box:not(.cm-md-img-box-block):not(.cm-md-img-error) .cm-md-img": {
+          display: "inline-block",
+          verticalAlign: "middle",
+        },
         // 加载失败：只留一块灰底小牌写 alt，不显示地址、不显示错误码（诊断信息进控制台，不进界面）。
         // 底色用正文行内代码那块灰（rnx :841），字是图注那档 14px（rnx :1175-1182），圆角跟图一致 1px。
         // 两枚类是为了压过 .cm-md-img-box-block 的 display:block——块级盒子宽度会填满整列，
@@ -1111,9 +1367,50 @@ function createEditor(parent, opts = {}) {
           fontSize: "0.875em",
         },
         ".cm-md-img-error .cm-md-img": { display: "none" },
+        // 点图亮出的「编辑」按钮：浮层，绝对贴在图顶边之上、右边缘跟图对齐，不参与排版（图不会跟着跳）。
+        // Notion 的图块没有「改源码」这个动作，这枚按钮是 markdown 编辑器要的自创件；能对标的是它的浮层语言：
+        // 浅底 `--card` + `--line` 发丝边 + `--radius` 4px + `--card-shadow` 抬起 + `--hover` 悬停填灰，13px 不加重。
+        // 两份本地参照（rnx 8.0.8、参考仓 index.css）里没有图片控件规则，今日 notion.site 公开页也量不到图块工具栏。
+        ".cm-md-img-edit": {
+          position: "absolute",
+          bottom: "100%",
+          right: "0",
+          marginBottom: "4px",
+          display: "none",
+          padding: "3px 8px",
+          border: "1px solid var(--line, #e6e5e3)",
+          borderRadius: "var(--radius, 4px)",
+          background: "var(--card, #fff)",
+          color: "var(--text, #2c2c2b)",
+          fontFamily: "inherit",
+          fontSize: "13px",
+          fontWeight: "400",
+          lineHeight: "1.4",
+          whiteSpace: "nowrap",
+          boxShadow: "var(--card-shadow, 0 1px 3px rgba(15, 15, 15, 0.08))",
+          cursor: "pointer",
+        },
+        ".cm-md-img-edit:hover": { background: "var(--hover, rgba(55, 53, 47, 0.06))" },
+        ".cm-md-img-box.cm-md-img-selected .cm-md-img-edit": { display: "inline-block" },
+        // 行内图夹在正文里，上方就是上一行的字，浮层会盖住它 ⇒ 仍走文档流贴在图右侧，字被推开的幅度就是「已选中」的反馈。
+        ".cm-md-img-box:not(.cm-md-img-box-block):not(.cm-md-img-error) .cm-md-img-edit": {
+          position: "static",
+          bottom: "auto",
+          right: "auto",
+          marginBottom: "0",
+          marginLeft: "4px",
+          verticalAlign: "middle",
+          padding: "2px 6px",
+          fontSize: "12px",
+        },
         // 手指端把任务方框抬到能按准的尺寸；正文里其它东西不动，免得排版跟着变。
         "@media (pointer: coarse)": {
           ".cm-md-task": { width: "22px", height: "22px" },
+          ".cm-md-img-edit": { padding: "6px 10px", fontSize: "13px" },
+          ".cm-md-img-box:not(.cm-md-img-box-block):not(.cm-md-img-error) .cm-md-img-edit": {
+            padding: "3px 8px",
+            fontSize: "12px",
+          },
         },
       }
     : {
@@ -1150,33 +1447,92 @@ function createEditor(parent, opts = {}) {
     lineNumbers(),
     drawSelection(),
     highlightActiveLine(),
-    history(),
+    historyComp.of(history()),
     ...langExtensions,
     EditorView.theme(themeFont),
     keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
     EditorView.lineWrapping,
+    // 在标题位打字＝起标题（没有 `# ` 时画面显示「无标题」占位，占位不是文件内容）。
+    // 只在光标停在标题位行首、那一行又不是 `# ` 时接住一个实在的字：
+    // 那行本来就空 → 就地变成 `# 字`；那行是正文段落 → 在它上面另起一行标题，段落不动。
+    EditorView.inputHandler.of((view, from, to, text) => {
+      if (!isMd || /[\s]/.test(text)) return false;
+      const state = view.state;
+      const sel = state.selection.main;
+      if (!sel.empty || from !== to || sel.head !== from) return false;
+      const doc = state.doc;
+      const slot = titleSlot(doc, matchFrontMatter(doc.toString()));
+      if (slot.title || sel.head !== slot.line.from) return false;
+      const insert = slot.line.length === 0 ? `# ${text}` : `# ${text}\n`;
+      view.dispatch({
+        changes: { from: slot.line.from, insert },
+        selection: { anchor: slot.line.from + 2 + text.length },
+      });
+      return true;
+    }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && onChange) onChange(u.state.doc.toString());
       if (isMd && (u.docChanged || u.selectionSet)) emitFormats(u.state);
+      if (u.docChanged) emitHistory(u.state);
     }),
     EditorView.domEventHandlers({
-      click(event, view) {
-        if (!isMd || !(event.ctrlKey || event.metaKey)) return false;
-        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-        if (pos == null) return false;
-        const line = view.state.doc.lineAt(pos);
-        const re = /\[\[([^\]]+)\]\]/g;
-        let m;
-        while ((m = re.exec(line.text))) {
-          const from = line.from + m.index;
-          const to = from + m[0].length;
-          if (pos >= from && pos <= to) {
-            event.preventDefault();
-            if (typeof opts.onWikiClick === "function") opts.onWikiClick(m[1]);
-            return true;
-          }
-        }
+      // 点链接直接跳（2026-12-07 定：没有单独的预览态，这个界面就是最终界面，先得像个成品能用）。
+      // 要改链接时点同一行的别处，那一行塌回源码，这时点链接文字只落光标；
+      // 所以光标已在这一行就不跳。Ctrl/Cmd+点不管在哪一行都跳，留着给编辑中也能开。
+      // 按下时记下光标原位，确认这不是拉选（移动超过 6px）再放回去：
+      // 不然跳走的同时那一行还被点成源码态，回来看着像坏了。
+      mousedown(event, view) {
+        linkGesture = {
+          x: event.clientX,
+          y: event.clientY,
+          sel: view.state.selection.main,
+          time: Date.now(),
+          force: event.ctrlKey || event.metaKey,
+          target:
+            isMd && event.button === 0 && !event.altKey && !event.shiftKey
+              ? linkTargetAt(view, event.clientX, event.clientY)
+              : null,
+        };
         return false;
+      },
+      // 手指按下先记下位置和光标：浏览器会在抬起时把插入点直接挪到点到的字上，
+      // 事后再 dispatch 也拦不住，所以触摸这一路要在 touchend 里当场处理。
+      touchstart(event, view) {
+        const t = event.touches && event.touches[0];
+        linkGesture =
+          t && isMd
+            ? {
+                x: t.clientX,
+                y: t.clientY,
+                sel: view.state.selection.main,
+                time: Date.now(),
+                force: false,
+                target: linkTargetAt(view, t.clientX, t.clientY),
+              }
+            : null;
+        return false;
+      },
+      touchend(event, view) {
+        const g = linkGesture;
+        const t = event.changedTouches && event.changedTouches[0];
+        linkGesture = null;
+        if (!g || !g.target || !t) return false;
+        if (Math.abs(t.clientX - g.x) > 6 || Math.abs(t.clientY - g.y) > 6) return false;
+        if (Date.now() - g.time > 500) return false;
+        if (!idleLinkLine(view, g)) return false;
+        event.preventDefault();
+        openLinkTarget(g.target);
+        return true;
+      },
+      click(event, view) {
+        const g = linkGesture;
+        linkGesture = null;
+        if (!g || !g.target) return false;
+        if (Math.abs(event.clientX - g.x) > 6 || Math.abs(event.clientY - g.y) > 6) return false;
+        if (!g.force && !idleLinkLine(view, g)) return false;
+        if (!g.sel.eq(view.state.selection.main)) view.dispatch({ selection: g.sel });
+        openLinkTarget(g.target);
+        return true;
       },
     }),
   ];
@@ -1189,17 +1545,28 @@ function createEditor(parent, opts = {}) {
     }),
   });
 
-  queueMicrotask(() => emitFormats(view.state));
+  queueMicrotask(() => {
+    emitFormats(view.state);
+    emitHistory(view.state);
+  });
 
   return {
     view,
     getDoc() {
       return view.state.doc.toString();
     },
+    /**
+     * 整篇换掉（开另一篇、外部改动后重载）。这不是用户的编辑动作：
+     * 替换本身不进撤销记录，换完把整份记录清空，撤销/重做两枚按钮随之变灰。
+     */
     setDoc(text) {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text ?? "" },
+        annotations: Transaction.addToHistory.of(false),
       });
+      view.dispatch({ effects: historyComp.reconfigure([]) });
+      view.dispatch({ effects: historyComp.reconfigure([history()]) });
+      emitHistory(view.state);
     },
     setLive(on) {
       if (!isMd) return;
@@ -1215,6 +1582,13 @@ function createEditor(parent, opts = {}) {
       if (!isMd) return;
       toggleFormat(view, fmtKind);
       emitFormats(view.state);
+    },
+    /** 退一步/进一步。栈空了就是空操作，返回 false；宿主按钮已按 emitHistory 置灰。 */
+    undo() {
+      return undoCommand(view);
+    },
+    redo() {
+      return redoCommand(view);
     },
     get kind() {
       return kind;

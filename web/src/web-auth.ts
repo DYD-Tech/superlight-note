@@ -1,0 +1,95 @@
+import { byId } from './dom';
+import { onLocaleChange, t, type I18nKey } from './i18n';
+import { loadPuter, type Puter } from './puter';
+
+type AuthStatus = 'loginLoading' | 'loginUnavailable' | 'signingIn' | 'signInCanceled'
+  | 'signInBlocked' | 'signInFailed' | 'openingLibrary' | 'openLibraryFailed';
+
+export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
+  show(): void;
+  start(): void;
+} {
+  const dialog = byId<HTMLDialogElement>('sign-in-dialog');
+  const confirm = byId<HTMLButtonElement>('sign-in-confirm');
+  const status = byId('sign-in-status');
+  let puter: Puter | null = null;
+  let busy = false;
+  let message: AuthStatus | null = null;
+
+  function paint(): void {
+    let label: I18nKey = 'signInWithPuter';
+    const failed = message === 'loginUnavailable' || message === 'signInBlocked'
+      || message === 'signInFailed' || message === 'openLibraryFailed';
+    if (failed) label = 'retry';
+    confirm.textContent = t(label);
+    confirm.disabled = busy;
+    status.textContent = message ? t(message) : '';
+    status.dataset.kind = failed ? 'error' : '';
+  }
+
+  function show(): void {
+    if (dialog.open) return;
+    paint();
+    dialog.showModal();
+  }
+
+  async function enter(ready: Puter): Promise<void> {
+    message = 'openingLibrary';
+    paint();
+    try {
+      await openLibrary(ready);
+    } catch {
+      message = 'openLibraryFailed';
+      return;
+    }
+    message = null;
+    dialog.close();
+  }
+
+  async function prepare(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    message = 'loginLoading';
+    paint();
+    try {
+      puter = await loadPuter();
+      message = null;
+      if (puter.auth.isSignedIn()) await enter(puter);
+    } catch {
+      puter = null;
+      message = 'loginUnavailable';
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  async function signIn(ready: Puter): Promise<void> {
+    busy = true;
+    try {
+      if (!ready.auth.isSignedIn()) {
+        message = 'signingIn';
+        paint();
+        // 直接从按钮点击调用，保留浏览器允许打开弹窗的用户手势。
+        await ready.auth.signIn();
+      }
+      await enter(ready);
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'error' in error ? error.error : error;
+      if (code === 'auth_window_closed') message = 'signInCanceled';
+      else if (code === 'popup_blocked') message = 'signInBlocked';
+      else message = 'signInFailed';
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  confirm.addEventListener('click', () => {
+    if (busy) return;
+    if (puter) void signIn(puter);
+    else void prepare();
+  });
+  onLocaleChange(paint);
+  return { show, start: () => void prepare() };
+}

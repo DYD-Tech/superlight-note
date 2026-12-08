@@ -30,7 +30,14 @@ export interface PuterFS {
   ): Promise<PuterFSItem>;
   read(path: string): Promise<string | Blob>;
   stat(path: string): Promise<PuterFSItem>;
+  /** newName 只是新的名字（不带目录），条目留在原目录里；返回改名后的条目。 */
+  rename(path: string, newName: string): Promise<PuterFSItem>;
   mkdir(path: string): Promise<PuterFSItem>;
+  /** docs.puter.com/FS/delete：paths 可给单条或数组，recursive 默认 true。 */
+  delete(
+    paths: string | string[],
+    options?: { recursive?: boolean; descendantsOnly?: boolean },
+  ): Promise<void>;
   readdir(path: string): Promise<PuterFSItem[]>;
   readdir(options: {
     path: string;
@@ -66,16 +73,23 @@ let puterPromise: Promise<Puter> | null = null;
 export function loadPuter(): Promise<Puter> {
   if (window.puter) return Promise.resolve(window.puter);
   if (!puterPromise) {
-    puterPromise = new Promise((resolve, reject) => {
+    puterPromise = new Promise<Puter>((resolve, reject) => {
       const script = document.createElement('script');
       script.src = 'https://js.puter.com/v2/';
       script.async = true;
+      const fail = (message: string): void => {
+        script.remove();
+        reject(new Error(message));
+      };
       script.onload = () => {
         if (window.puter) resolve(window.puter);
-        else reject(new Error('Puter 脚本加载了，但没有找到 puter 全局对象'));
+        else fail('Puter 脚本加载了，但没有找到 puter 全局对象');
       };
-      script.onerror = () => reject(new Error('Puter 脚本加载失败，检查网络后重试'));
+      script.onerror = () => fail('Puter 脚本加载失败，检查网络后重试');
       document.head.appendChild(script);
+    }).catch((error: unknown) => {
+      puterPromise = null;
+      throw error;
     });
   }
   return puterPromise;

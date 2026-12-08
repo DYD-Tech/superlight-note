@@ -60,8 +60,24 @@ export class Vault {
     return this.puter.fs.write(this.fullPath(rel), text);
   }
 
-  async create(rel: string): Promise<PuterFSItem> {
-    return this.puter.fs.write(this.fullPath(rel), '', { overwrite: false });
+  async create(rel: string, content = ''): Promise<PuterFSItem> {
+    return this.puter.fs.write(this.fullPath(rel), content, { overwrite: false });
+  }
+
+  async mkdir(rel: string): Promise<PuterFSItem> {
+    return this.puter.fs.mkdir(this.fullPath(rel));
+  }
+
+  /** 删笔记或文件夹；Puter 的 recursive 默认 true，文件夹会连内容一起删。 */
+  async delete(rel: string): Promise<void> {
+    await this.puter.fs.delete(this.fullPath(rel));
+  }
+
+  /** 改名只换名字、不换目录：newName 是不带目录的文件名，返回新相对路径与改名后的条目。 */
+  async rename(rel: string, newName: string): Promise<{ rel: string; item: PuterFSItem }> {
+    const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
+    const item = await this.puter.fs.rename(this.fullPath(rel), newName);
+    return { rel: `${dir}${newName}`, item };
   }
 
   private fullPath(rel: string): string {

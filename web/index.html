@@ -2,13 +2,17 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="theme-color" content="#f9f8f7" />
     <title>Superlight Note</title>
   </head>
   <body>
+    <div id="sync-live" class="sr-only" role="status" aria-live="polite"></div>
     <main id="app" class="app" hidden>
-      <aside id="sidebar" class="sidebar">
+      <aside id="sidebar" class="nav-desktop sidebar">
         <div class="side-head">
           <button
             id="sidebar-collapse"
@@ -17,6 +21,8 @@
             aria-label="收起侧栏"
             aria-controls="sidebar"
             title="收起侧栏（Ctrl+\）"
+            data-i18n-aria="collapseSidebar"
+            data-i18n-title="collapseSidebarHint"
           >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
               <rect
@@ -33,100 +39,314 @@
             </svg>
           </button>
           <div class="side-tools">
-            <button id="new-note" class="icon" type="button" title="新建笔记" aria-label="新建笔记">＋</button>
-            <button id="refresh-tree" class="icon" type="button" title="刷新列表" aria-label="刷新列表">⟳</button>
-          </div>
-        </div>
-        <nav id="tree" class="tree" aria-label="笔记列表"></nav>
-        <div class="side-foot">
-          <div class="who" title="当前账号">
-            <span id="account-avatar" class="who-avatar" aria-hidden="true"></span>
-            <span id="account" class="who-label"></span>
-          </div>
-          <div class="side-actions">
-            <button id="sign-out" class="foot-btn" type="button">退出</button>
-            <details class="diag">
-              <summary class="foot-btn">诊断</summary>
-              <p id="diag-appid" class="muted"></p>
-              <div class="side-actions">
-                <button id="usage" class="foot-btn" type="button">查看本应用用量</button>
-              </div>
-              <pre id="usage-result" class="result" hidden></pre>
-            </details>
-          </div>
-        </div>
-      </aside>
-      <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
-
-      <section class="doc">
-        <header class="doc-head">
-          <button
-            id="sidebar-expand"
-            class="sidebar-toggle"
-            type="button"
-            aria-label="展开侧栏"
-            aria-controls="sidebar"
-            title="展开侧栏（Ctrl+\）"
-            hidden
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-              <rect
-                x="1.5"
-                y="2.75"
-                width="13"
-                height="10.5"
-                rx="2.6"
+            <!-- 同步钮＝安卓笔记侧栏那枚：Material sync 图标，右下角 11px 状态点
+                 （进行中转圈、成功绿勾、失败红叹号），失败时点钮弹窗看原因并重试。 -->
+            <button
+              id="sync-tree"
+              class="icon"
+              type="button"
+              data-sync="1"
+              title="同步笔记"
+              aria-label="同步笔记"
+              data-i18n-title="syncNotes"
+              data-i18n-aria="syncNotes"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"
+                />
+              </svg>
+              <span class="sync-badge ok" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19L21 7l-1.41-1.41L9 16.17z" />
+                </svg>
+              </span>
+              <span class="sync-badge err" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path
+                    d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
+                  />
+                </svg>
+              </span>
+            </button>
+            <button
+              id="new-folder"
+              class="icon"
+              type="button"
+              title="新建文件夹"
+              aria-label="新建文件夹"
+              data-i18n-title="newFolder"
+              data-i18n-aria="newFolder"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm0 12H4V6h5.17l2 2H20v10zm-8-4h2v2h2v-2h2v-2h-2v-2h-2v2h-2z"
+                />
+              </svg>
+            </button>
+            <!-- 新建用「方框＋铅笔」的通用编辑字形（Lucide square-pen，ISC 许可，24 viewBox 描边），
+                 与同一行的收合图标同为 16px 显示；排在多选/全选左边。 -->
+            <button id="new-note" class="icon" type="button" title="新建笔记" aria-label="新建笔记" data-i18n-title="newNote" data-i18n-aria="newNote">
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="1.4"
-              />
-              <path d="M5.8 2.75v10.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path
+                  d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"
+                />
+              </svg>
+            </button>
+            <button
+              id="select-notes"
+              class="icon"
+              type="button"
+              title="多选"
+              aria-label="多选"
+              aria-pressed="false"
+              data-i18n-title="select"
+              data-i18n-aria="select"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M22 7h-9v2h9V7zm0 8h-9v2h9v-2zM5.54 11L2 7.46l1.41-1.41l2.12 2.12l4.24-4.24l1.41 1.41L5.54 11zm0 8L2 15.46l1.41-1.41l2.12 2.12l4.24-4.24l1.41 1.41L5.54 19z"
+                />
+              </svg>
+            </button>
+            <button id="select-all" class="side-text-btn" type="button" hidden>全选</button>
+            <button
+              id="delete-selected"
+              class="icon danger"
+              type="button"
+              title="删除"
+              aria-label="删除"
+              data-i18n-title="delete"
+              data-i18n-aria="delete"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <!-- 电脑侧栏搜索：白底字段（对照 Notion），常驻标题行下方，按名字过滤；多选时收起。 -->
+        <div class="side-search">
+          <input id="tree-search" type="search" placeholder="搜索笔记" aria-label="搜索笔记" autocomplete="off" data-i18n-placeholder="searchNotes" data-i18n-aria="searchNotes" />
+        </div>
+        <nav id="tree" class="tree" aria-label="笔记列表" data-i18n-aria="noteList"></nav>
+      </aside>
+
+      <section id="nav-mobile" class="nav-mobile" hidden>
+        <header class="list-head">
+          <button id="list-back" class="list-ibtn" type="button" aria-label="返回" data-i18n-aria="back" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m14 5-7 7 7 7M7 12h14" />
             </svg>
           </button>
-          <h2 id="doc-title">选择一篇笔记</h2>
-          <span id="save-status" class="save-status"></span>
+          <div class="list-title-wrap">
+            <div id="list-title" class="list-title">笔记</div>
+            <input id="list-search" type="search" placeholder="搜索笔记" aria-label="搜索笔记" autocomplete="off" data-i18n-placeholder="searchNotes" data-i18n-aria="searchNotes" />
+          </div>
+          <div class="list-acts">
+            <button id="list-search-btn" class="list-ibtn" type="button" title="搜索" aria-label="搜索" data-i18n-title="search" data-i18n-aria="search">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14z" />
+              </svg>
+            </button>
+            <button id="list-sync" class="list-ibtn" type="button" data-sync="1" title="同步笔记" aria-label="同步笔记" data-i18n-title="syncNotes" data-i18n-aria="syncNotes">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z" />
+              </svg>
+              <span class="sync-badge ok" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19L21 7l-1.41-1.41L9 16.17z" />
+                </svg>
+              </span>
+              <span class="sync-badge err" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
+                </svg>
+              </span>
+            </button>
+            <button id="list-folder" class="list-ibtn" type="button" title="新建文件夹" aria-label="新建文件夹" data-i18n-title="newFolder" data-i18n-aria="newFolder">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm0 12H4V6h5.17l2 2H20v10zm-8-4h2v2h2v-2h2v-2h-2v-2h-2v2h-2z" />
+              </svg>
+            </button>
+            <button id="list-select" class="list-ibtn" type="button" title="多选" aria-label="多选" aria-pressed="false" data-i18n-title="select" data-i18n-aria="select">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M22 7h-9v2h9V7zm0 8h-9v2h9v-2zM5.54 11L2 7.46l1.41-1.41l2.12 2.12l4.24-4.24l1.41 1.41L5.54 11zm0 8L2 15.46l1.41-1.41l2.12 2.12l4.24-4.24l1.41 1.41L5.54 19z" />
+              </svg>
+            </button>
+            <button id="list-select-all" class="list-text-btn" type="button" hidden>全选</button>
+            <button id="list-delete" class="list-ibtn danger" type="button" title="删除" aria-label="删除" data-i18n-title="delete" data-i18n-aria="delete" hidden>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z" />
+              </svg>
+            </button>
+          </div>
+        </header>
+        <div id="list-body" class="list-body"></div>
+        <button id="list-create" class="list-fab" type="button" aria-label="新建笔记" title="新建笔记" data-i18n-aria="newNote" data-i18n-title="newNote">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+          </svg>
+        </button>
+      </section>
+
+      <section id="editor-page" class="doc">
+        <header class="doc-head">
+          <div class="head-side head-left">
+            <button
+              id="nav-back"
+              class="sidebar-toggle"
+              type="button"
+              aria-label="笔记列表"
+              title="笔记列表"
+              data-i18n-aria="noteList"
+              data-i18n-title="noteList"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m14 5-7 7 7 7M7 12h14" />
+              </svg>
+            </button>
+            <button
+              id="sidebar-expand"
+              class="sidebar-toggle"
+              type="button"
+              aria-label="展开侧栏"
+              aria-controls="sidebar"
+              title="展开侧栏（Ctrl+\）"
+              data-i18n-aria="expandSidebar"
+              data-i18n-title="expandSidebarHint"
+              hidden
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                <rect
+                  x="1.5"
+                  y="2.75"
+                  width="13"
+                  height="10.5"
+                  rx="2.6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+                <path d="M5.8 2.75v10.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+              </svg>
+            </button>
+          </div>
+          <!-- 格式栏：按钮由 web/src/fmt-bar.ts 按一份清单生成。宽屏居中在这条顶栏里，
+               窄屏 style.css 把同一个元素改成贴在屏幕底部。 -->
+          <div id="fmt-bar" class="fmt-bar" role="group" aria-label="格式" data-i18n-aria="format" hidden></div>
+          <div class="head-side head-right" id="editor-actions">
+            <span id="save-status" class="save-status"></span>
+          </div>
         </header>
         <div id="doc-body" class="doc-body" hidden>
           <div id="progress" class="progress-bar" hidden></div>
-          <h1 id="page-title" class="page-title"></h1>
           <div id="editor-host" class="editor-host"></div>
         </div>
-        <p id="doc-empty" class="doc-empty muted">从列表选一篇笔记，或新建一篇。</p>
+        <p id="doc-empty" class="doc-empty muted" data-i18n="emptyDoc">从列表选一篇笔记，或新建一篇。</p>
         <div id="conflict" class="conflict" hidden>
-          <span>文件已被其它设备修改。</span>
-          <button id="conflict-reload" class="ghost" type="button">重新加载</button>
-          <button id="conflict-overwrite" class="ghost" type="button">覆盖保存</button>
+          <span data-i18n="conflictBanner">文件已被其它设备修改。</span>
+          <button id="conflict-reload" class="ghost" type="button" data-i18n="reload">重新加载</button>
+          <button id="conflict-overwrite" class="ghost" type="button" data-i18n="overwrite">覆盖保存</button>
         </div>
       </section>
     </main>
 
-    <section id="gate" class="gate" hidden>
-      <div class="card">
-        <h2>登录 Puter</h2>
-        <p>笔记保存在你的 Puter 账号里。第一次登录会在当前域名下创建这个应用的独立空间。</p>
-        <button id="sign-in" class="primary" type="button">登录 Puter</button>
-        <p id="gate-status" class="status" role="status"></p>
-      </div>
-    </section>
+    <dialog id="sign-in-dialog" class="dlg" aria-labelledby="sign-in-title" aria-describedby="sign-in-help">
+      <form method="dialog">
+        <h2 id="sign-in-title" data-i18n="signIn">登录</h2>
+        <p id="sign-in-help" data-i18n="signInHelp">使用 Puter 账号保存笔记，并在设备之间同步。</p>
+        <p id="sign-in-status" class="status" role="status"></p>
+        <div class="dlg-actions">
+          <button type="submit" class="ghost" data-i18n="cancel">取消</button>
+          <button type="button" class="primary" id="sign-in-confirm" autofocus>使用 Puter 登录</button>
+        </div>
+      </form>
+    </dialog>
 
-    <p id="boot" class="boot status" role="status">正在加载 Puter…</p>
+    <p id="boot" class="boot status" role="status" data-i18n="boot">正在打开笔记…</p>
 
     <dialog id="new-note-dialog" class="dlg">
       <form id="new-note-form">
-        <h2>新建笔记</h2>
+        <h2 data-i18n="newNote">新建笔记</h2>
         <input
           id="new-note-name"
           type="text"
           maxlength="100"
           placeholder="笔记名称"
           autocomplete="off"
+          data-i18n-placeholder="noteName"
         />
         <p id="new-note-error" class="status" role="status"></p>
         <div class="dlg-actions">
-          <button id="new-note-cancel" class="ghost" type="button">取消</button>
-          <button id="new-note-create" class="primary" type="submit">创建</button>
+          <button id="new-note-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
+          <button id="new-note-create" class="primary" type="submit" data-i18n="create">创建</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="new-folder-dialog" class="dlg">
+      <form id="new-folder-form">
+        <h2 data-i18n="newFolder">新建文件夹</h2>
+        <input
+          id="new-folder-name"
+          type="text"
+          maxlength="100"
+          placeholder="文件夹名称"
+          autocomplete="off"
+          data-i18n-placeholder="folderName"
+        />
+        <p id="new-folder-error" class="status" role="status"></p>
+        <div class="dlg-actions">
+          <button id="new-folder-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
+          <button id="new-folder-create" class="primary" type="submit" data-i18n="create">创建</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="rename-dialog" class="dlg">
+      <form id="rename-form">
+        <h2 id="rename-title">重命名</h2>
+        <input
+          id="rename-name"
+          type="text"
+          maxlength="100"
+          placeholder="名称"
+          autocomplete="off"
+        />
+        <p id="rename-error" class="status" role="status"></p>
+        <div class="dlg-actions">
+          <button id="rename-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
+          <button id="rename-ok" class="primary" type="submit" data-i18n="rename">重命名</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- 两钮确认框：批量删除与同步失败重试共用，避免再多一套弹窗样式。 -->
+    <dialog id="ask-dialog" class="dlg">
+      <h2 id="ask-title"></h2>
+      <p id="ask-text" class="ask-text"></p>
+      <div class="dlg-actions">
+        <button id="ask-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
+        <button id="ask-ok" class="primary" type="button"></button>
+      </div>
     </dialog>
 
     <script type="module" src="/src/main.ts"></script>
