@@ -1,32 +1,58 @@
 import { isolateHistory } from "@codemirror/commands";
 import { Prec } from "@codemirror/state";
 import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
+import { noteMdParser, nodeLineSpan } from "./markdown-parse.js";
 
-const compound = new Set(["fence", "code_block", "table_open", "blockquote_open", "list_item_open", "html_block"]);
 const pinnedWidget = ".cm-note-properties, .cm-md-title-ph-block";
 const headings = ".cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6";
 const gripWidth = 18, gripHeight = 22, gripGap = 10;
 const px = (value) => parseFloat(value) || 0;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-/** Source lines are 1-based. Keep the outermost compound block and leave trailing blank separators alone. */
-export function reorderGroups(doc, first, parse) {
+function isSetext(name) {
+  return name.startsWith("SetextHeading");
+}
+
+/** 与旧 markdown-it 分组同口径：列表项 / 引用 / 围栏代码 / 缩进代码 / 表格 / HTML / setext。 */
+function isCompound(name) {
+  return (
+    name === "FencedCode" ||
+    name === "CodeBlock" ||
+    name === "Table" ||
+    name === "Blockquote" ||
+    name === "ListItem" ||
+    name === "HTMLBlock" ||
+    isSetext(name)
+  );
+}
+
+/**
+ * Source lines are 1-based. Keep the outermost compound block and leave trailing blank separators alone.
+ * @param {import("@codemirror/state").Text} doc
+ * @param {number} first
+ * @param {(text: string) => import("@lezer/common").Tree} [parseTree]
+ */
+export function reorderGroups(doc, first, parseTree = (text) => noteMdParser.parse(text)) {
   if (first > doc.lines) return [];
-  const tokens = parse(doc.sliceString(doc.line(first).from));
+  const text = doc.sliceString(doc.line(first).from);
+  const tree = parseTree(text);
   const groups = [];
-  for (const token of tokens) {
-    const setext = token.type === "heading_open" && /^[=-]/.test(token.markup);
-    if (!token.map || (!compound.has(token.type) && !setext)) continue;
-    const [start, end] = token.map;
-    const from = first + start;
-    let to = Math.min(doc.lines, first + end - 1);
-    if (groups.length && from <= groups[groups.length - 1].last) continue;
-    while (to > from && !doc.line(to).text.trim()) to--;
-    const separateAfter = token.type === "code_block" || token.type === "table_open";
-    if (to > from || separateAfter) {
-      groups.push({ first: from, last: to, separateBefore: setext || separateAfter, separateAfter });
-    }
-  }
+  tree.iterate({
+    enter(node) {
+      const name = node.name;
+      if (!isCompound(name)) return;
+      const [start, end] = nodeLineSpan(text, node);
+      const from = first + start;
+      let to = Math.min(doc.lines, first + end - 1);
+      if (groups.length && from <= groups[groups.length - 1].last) return;
+      while (to > from && !doc.line(to).text.trim()) to--;
+      const separateAfter = name === "CodeBlock" || name === "Table";
+      const setext = isSetext(name);
+      if (to > from || separateAfter) {
+        groups.push({ first: from, last: to, separateBefore: setext || separateAfter, separateAfter });
+      }
+    },
+  });
   return groups;
 }
 
@@ -136,7 +162,7 @@ const reorderTheme = EditorView.theme({
   ".cm-reorder-layer [hidden]": { display: "none !important" },
 });
 
-export function lineReordering(firstBodyLine, parse) {
+export function lineReordering(firstBodyLine, parseTree) {
   const plugin = ViewPlugin.fromClass(class {
     constructor(view) {
       this.view = view;
@@ -214,7 +240,7 @@ export function lineReordering(firstBodyLine, parse) {
             n++;
           }
         }
-        this.model = { doc, first, nonblank, groups: reorderGroups(doc, first, parse) };
+        this.model = { doc, first, nonblank, groups: reorderGroups(doc, first, parseTree) };
       }
       return this.model;
     }

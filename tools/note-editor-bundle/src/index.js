@@ -18,11 +18,9 @@ import { json } from "@codemirror/lang-json";
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { GFM } from "@lezer/markdown";
-import MarkdownIt from "markdown-it";
-import markdownItMark from "markdown-it-mark";
-import markdownItTaskLists from "markdown-it-task-lists";
 import { matchFrontMatter, PropertiesWidget, propertiesTheme, yamlProperties } from "./front-matter.js";
 import { lineReordering } from "./line-reorder.js";
+import { noteMdParser } from "./markdown-parse.js";
 
 /**
  * 纯文本模式带语法高亮的扩展名族。只有 html/css/js（含 ts/json 所属族）四类：
@@ -38,74 +36,6 @@ function codeLanguage(format) {
   if (L === "css" || L === "scss" || L === "less" || L === "sass") return css();
   return null;
 }
-
-/** ~~strike~~ for markdown-it (not in CommonMark core). */
-function markdownItStrike(md) {
-  md.inline.ruler.before("emphasis", "strikethrough", (state, silent) => {
-    const start = state.pos;
-    if (state.src.slice(start, start + 2) !== "~~") return false;
-    const max = state.posMax;
-    let end = start + 2;
-    while (end < max && state.src.slice(end, end + 2) !== "~~") end++;
-    if (end >= max || end === start + 2) return false;
-    if (!silent) {
-      const tokenOpen = state.push("s_open", "s", 1);
-      tokenOpen.markup = "~~";
-      const tokenText = state.push("text", "", 0);
-      tokenText.content = state.src.slice(start + 2, end);
-      const tokenClose = state.push("s_close", "s", -1);
-      tokenClose.markup = "~~";
-    }
-    state.pos = end + 2;
-    return true;
-  });
-}
-
-/** Obsidian-style [[wiki]] / [[id|title]] for markdown-it preview. */
-function markdownItWikiLinks(md) {
-  md.inline.ruler.before("link", "wiki_link", (state, silent) => {
-    const start = state.pos;
-    if (state.src.charCodeAt(start) !== 0x5b /* [ */ || state.src.charCodeAt(start + 1) !== 0x5b) {
-      return false;
-    }
-    const max = state.posMax;
-    let end = start + 2;
-    while (end < max && state.src.charCodeAt(end) !== 0x5d /* ] */) end++;
-    if (end + 1 >= max || state.src.charCodeAt(end + 1) !== 0x5d) return false;
-    if (end === start + 2) return false;
-    const inner = state.src.slice(start + 2, end);
-    if (inner.includes("\n")) return false;
-    if (!silent) {
-      let display = inner;
-      const bar = inner.indexOf("|");
-      if (bar > 0 && bar < inner.length - 1) display = inner.slice(bar + 1).trim() || inner;
-      const token = state.push("wiki_link", "a", 0);
-      token.content = display;
-      token.meta = { inner };
-      token.attrs = [
-        ["class", "wiki-link"],
-        ["href", "#wiki:" + encodeURIComponent(inner)],
-        ["data-wiki", inner],
-      ];
-    }
-    state.pos = end + 2;
-    return true;
-  });
-  md.renderer.rules.wiki_link = (tokens, idx) => {
-    const t = tokens[idx];
-    const href = (t.attrs && t.attrs.find((a) => a[0] === "href")) || ["href", "#"];
-    const cls = (t.attrs && t.attrs.find((a) => a[0] === "class")) || ["class", "wiki-link"];
-    const data = (t.attrs && t.attrs.find((a) => a[0] === "data-wiki")) || ["data-wiki", ""];
-    const esc = md.utils.escapeHtml;
-    return `<a class="${esc(cls[1])}" href="${esc(href[1])}" data-wiki="${esc(data[1])}">${esc(t.content)}</a>`;
-  };
-}
-
-const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
-md.use(markdownItStrike);
-md.use(markdownItMark);
-md.use(markdownItTaskLists, { enabled: true, label: true, labelAfter: true });
-md.use(markdownItWikiLinks);
 
 /**
  * 标题位（用户 2026-12-07 定：标题与文件名分开）。
@@ -150,13 +80,25 @@ function extractWikiLinks(src) {
   return out;
 }
 
-// Index actual Markdown links, not examples in code or text in the metadata block.
+// Index actual [[wiki]] links, not examples in code or text in the metadata block.
 function wikiTargets(src) {
+  const body = matchFrontMatter(src)?.body ?? src ?? "";
+  const tree = noteMdParser.parse(body);
+  const skip = [];
+  tree.iterate({
+    enter(node) {
+      if (node.name === "FencedCode" || node.name === "CodeBlock" || node.name === "InlineCode") {
+        skip.push([node.from, node.to]);
+      }
+    },
+  });
+  const blocked = (from, to) => skip.some(([a, b]) => from < b && to > a);
   const targets = new Set();
-  for (const token of md.parse(matchFrontMatter(src)?.body ?? src, {})) {
-    for (const child of token.children ?? []) {
-      if (child.type === "wiki_link") targets.add(child.meta.inner);
-    }
+  const re = /\[\[([^\]]+)\]\]/g;
+  let m;
+  while ((m = re.exec(body))) {
+    if (blocked(m.index, m.index + m[0].length)) continue;
+    targets.add(m[1]);
   }
   return [...targets];
 }
@@ -1497,7 +1439,7 @@ function createEditor(parent, opts = {}) {
         opts.lineReordering ? lineReordering((doc) => {
           const slot = titleSlot(doc, matchFrontMatter(doc.toString()));
           return slot.line.number + (slot.title ? 1 : 0);
-        }, (text) => md.parse(text, {})) : [],
+        }) : [],
         gridArrowKeymap,
       ]
     : lang
@@ -1987,14 +1929,4 @@ function toggleFormat(view, kind) {
   }
 }
 
-function renderMarkdown(src) {
-  try {
-    const fm = matchFrontMatter(src || "");
-    const recognized = fm && (fm.fence !== "---" || yamlProperties(fm.yaml) !== null);
-    return md.render(recognized ? fm.body : src || "");
-  } catch {
-    return "<p></p>";
-  }
-}
-
-export { createEditor, renderMarkdown, toggleNthTask, extractWikiLinks, wikiTargets, matchFrontMatter, md };
+export { createEditor, toggleNthTask, extractWikiLinks, wikiTargets, matchFrontMatter };

@@ -70,7 +70,7 @@
 | --- | --- | --- |
 | 构建 | Vite + TypeScript | 静态产物直接给 Workers 静态资源；类型约束路径、存储和消息协议 |
 | UI | 原生 DOM，不引框架 | 单屏应用（侧栏 + 编辑区，后续可加 AI 面板），现有笔记页就是原生实现，样式和交互可直接搬；代价是手写 DOM |
-| 编辑 | 复用 `tools/note-editor-bundle` 产物 | bundle 已导出 `createEditor`、`renderMarkdown`、`toggleNthTask`，与桌面/手机同一套 CodeMirror 6 行为。本网页只调 `createEditor`（2026-12-07 起预览栏删除）；`renderMarkdown` 仍留在 bundle 里给三仓内置笔记页用，删它要三仓一起动 |
+| 编辑 | 复用 `tools/note-editor-bundle` 产物 | bundle 导出 `createEditor`、`wikiTargets`、`toggleNthTask` 等；即时渲染与行拖动走 CodeMirror / `@lezer/markdown`，**不再带 markdown-it**。本网页只调 `createEditor`（2026-12-07 起预览栏删除）。需要 Markdown→HTML（如助手气泡）须另挂小渲染器，不要再塞回笔记 bundle |
 | 存储 | `puter.fs` + `puter.kv` | 文件是正文真相，KV 只放设置 |
 | 部署 | Cloudflare Workers（静态资源） | 纯静态；无 Worker 脚本、无环境变量 |
 
@@ -449,7 +449,7 @@ Cloudflare 构建只跑 `npm ci && npm run build`，不跑 bundle 打包；更�
 
 **删掉的东西**：顶栏的 源码 / 分栏 / 预览 三个按钮、`<article id="preview">`、`data-mode` 布局规则，以及 `main.ts` 里的 `renderPreview` / `applyMode` / `readMode` / `MODE_KEY` / 预览防抖计时器。`editor.ts` 的接口只剩 `createEditor`。网页侧 CSS 从 14.90 kB 减到 11.69 kB（加下面的触摸档后 12.18 kB）。
 
-**markdown-it 没减下来**：本网页确实不再调它，但 bundle 仍导出 `renderMarkdown`，esbuild 就会把它和四个插件一直打进产物（148.8 KB 原样 / 53.1 KB gzip，约占 bundle 22%）。三仓的内置笔记页还在调这个导出（C# 侧 `src/SuperlightBrowser/Assets/app/note.html:1624`），所以删除要三仓一起动，这一轮没做。
+**markdown-it 已从笔记 bundle 去掉（2026-12-08）**：行拖动分组与 `wikiTargets` 改用已有的 `@lezer/markdown`；`renderMarkdown` 导出删除。线上网页本就不调它。安卓/电脑旧 `note.html` 若仍有独立预览页，接新款编辑器时一并去掉即可。助手气泡若还要 HTML，另挂渲染器，不要再打进笔记包。
 
 **图片（bundle 侧，`tools/note-editor-bundle/src/index.js` 的 `ImageWidget` 与 `imageTarget`）**：
 
