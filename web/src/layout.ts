@@ -29,6 +29,7 @@ export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: 
 
   function sync(): void {
     const isMobile = query.matches;
+    session.setBacklinksEnabled(!isMobile);
     const listOpen = isMobile && mobile.listOpen;
     const app = byId('app');
     app.classList.toggle('shell-mobile', isMobile);

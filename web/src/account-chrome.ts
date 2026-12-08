@@ -1,7 +1,8 @@
 import './web-footer.css';
 import footerHtml from './web-footer.html?raw';
 import { applyStaticI18n, getLocale, onLocaleChange, t, type Locale } from './i18n';
-import { errorText, type Puter } from './puter';
+import { errorText } from './error-text';
+import type { Puter } from './puter';
 import type { NotesSession } from './notes-session';
 import { selectWebLocale } from './web-locale';
 
@@ -17,15 +18,24 @@ export function mountWebFooters(
   editorActions: HTMLElement,
 ): { showAccount(puter: Puter, isMock: boolean): void } {
   let account: { puter: Puter; isMock: boolean; name: string } | null = null;
+  const template = document.createElement('template');
+  template.innerHTML = footerHtml;
+
   const editorSignIn = document.createElement('button');
   editorSignIn.type = 'button';
   editorSignIn.className = 'web-doc-sign-in ghost';
   editorSignIn.setAttribute('aria-haspopup', 'dialog');
+  editorSignIn.setAttribute('aria-controls', 'sign-in-dialog');
+  const editorSignInChip = document.createElement('span');
+  editorSignInChip.className = 'web-doc-sign-in-chip';
+  const editorSignInIcon = template.content.querySelector('.who-avatar svg')!.cloneNode(true) as SVGElement;
+  editorSignInIcon.setAttribute('aria-hidden', 'true');
+  const editorSignInLabel = document.createElement('span');
+  editorSignInChip.append(editorSignInIcon, editorSignInLabel);
+  editorSignIn.append(editorSignInChip);
   editorSignIn.addEventListener('click', showSignIn);
   editorActions.append(editorSignIn);
 
-  const template = document.createElement('template');
-  template.innerHTML = footerHtml;
   const footers = hosts.map((host) => {
     const footer = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const button = footer.querySelector<HTMLButtonElement>('.who')!;
@@ -56,7 +66,7 @@ export function mountWebFooters(
       ? account.isMock ? (getLocale() === 'zh' ? '本地模拟' : 'Local mock') : account.name || t('signedIn')
       : t('signIn');
     editorSignIn.hidden = account !== null;
-    editorSignIn.textContent = t('signIn');
+    editorSignInLabel.textContent = t('signIn');
     for (const footer of footers) {
       footer.button.toggleAttribute('data-guest', !account);
       footer.button.setAttribute('aria-haspopup', account ? 'menu' : 'dialog');

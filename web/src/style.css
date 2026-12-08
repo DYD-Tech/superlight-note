@@ -42,6 +42,7 @@
   --scroll-thumb: rgba(55, 53, 47, 0.22);
   --hover: rgba(55, 53, 47, 0.06);       /* N --ca-butHovBac #37352f0f（旧值 .08 出自 I:10） */
   --chip: rgba(135, 131, 120, 0.15);     /* R:18/20 --bg-color-0/2，行内代码底与表头底；N 未取到对应 token */
+  --property-tag: #f0efed;  /* N --c-graBacSec */
   --link: rgba(55, 53, 47, 0.4);         /* N --cl-linDecCol #37352f40、R:777 */
   --link-hover: rgba(55, 53, 47, 0.8);   /* R:785 链接悬停（--fg-color-6） */
   --sb-hover: #eeeceb;        /* I:12；N 的侧栏只公开了选中项底色 #00000008（公开页无侧栏），待应用内复核 */
@@ -102,6 +103,7 @@
     --line: #383836;        /* N --c-borPri（旧值 rgba(255,255,255,.09)） */
     --hover: rgba(255, 255, 255, 0.055);       /* N --ca-butHovBac #ffffff0e */
     --chip: rgba(135, 131, 120, 0.15);         /* R:108 深色与浅色同值；N 未取到对应 token */
+    --property-tag: #383836; /* N --c-graBacSec */
     --hr-line: rgba(255, 255, 255, 0.094);     /* I:48 覆盖 rnx 的 rgb(71,76,80) */
     --link: rgba(255, 255, 255, 0.9);          /* R:95/98 --fg-color-2 = --fg-color */
     --link-hover: rgba(255, 255, 255, 1);      /* R:102 */
@@ -810,7 +812,7 @@ summary:focus-visible {
   border: 0;
   border-radius: var(--radius);
   background: transparent;
-  color: var(--muted);
+  color: var(--ink-strong);
   font-family: var(--sans);
   font-size: 13px;
   line-height: 1;
@@ -984,6 +986,17 @@ summary:focus-visible {
   font-family: inherit !important;
   font-size: 16px;
   caret-color: var(--accent);
+}
+
+/* 窗口收窄时也给鼠标手柄留出一列；触屏的正文内缩保持不变。 */
+.editor-host .cm-reorder-enabled[data-reorder-mouse] .cm-content {
+  padding-left: max(30px, var(--side-pad));
+}
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  .editor-host .cm-reorder-enabled .cm-content {
+    padding-left: max(30px, var(--side-pad));
+  }
 }
 
 .editor-host .cm-gutters {

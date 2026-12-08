@@ -1,5 +1,6 @@
 import { getLocale, t, type I18nKey } from './i18n';
-import { errorText } from './puter';
+import { BacklinkIndex, wikiResolver } from './backlinks';
+import { errorText } from './error-text';
 import type { Vault, VaultItem } from './vault';
 import type { EditorHandle } from './editor';
 import type { WelcomePreview } from './welcome-preview';
@@ -53,6 +54,10 @@ export class NotesSession {
   private readonly navListeners = new Set<() => void>();
   private vault: Vault | null;
   private preview: WelcomePreview | null;
+  private backlinksEnabled = false;
+  private backlinkIndex: BacklinkIndex | null = null;
+  private wikiTargets: ((text: string) => string[]) | null = null;
+  private readonly openBacklink = (path: string): void => { void this.open(path); };
 
   constructor(source: Vault | WelcomePreview) {
     this.vault = 'welcome' in source ? null : source;
@@ -63,13 +68,52 @@ export class NotesSession {
     return this.preview !== null;
   }
 
-  bindEditor(editor: EditorHandle): void {
+  bindEditor(editor: EditorHandle, wikiTargets: (text: string) => string[]): void {
     this.editor = editor;
+    this.wikiTargets = wikiTargets;
     if (this.preview) this.showWelcome();
+  }
+
+  setBacklinksEnabled(enabled: boolean): void {
+    if (this.backlinksEnabled === enabled) return;
+    this.backlinksEnabled = enabled;
+    if (enabled) this.refreshBacklinks();
+    else {
+      this.backlinkIndex?.cancel();
+      this.backlinkIndex = null;
+      this.editor?.setBacklinks([], this.openBacklink);
+    }
+  }
+
+  private refreshBacklinks(rescan = false): void {
+    if (!this.backlinksEnabled || !this.wikiTargets) return;
+    if (this.preview && this.current) {
+      const currentRel = this.current.rel;
+      const index = new BacklinkIndex(this.wikiTargets);
+      for (const { rel, isDir } of this.items) {
+        const text = isDir || rel === currentRel ? undefined : this.preview.read(rel);
+        if (text !== undefined) index.remember(rel, text);
+      }
+      this.editor?.setBacklinks(index.incoming(currentRel, this.items), this.openBacklink);
+      return;
+    }
+
+    const vault = this.vault;
+    if (!vault || (!this.current && !this.backlinkIndex)) return;
+    const shouldScan = rescan || !this.backlinkIndex;
+    const index = this.backlinkIndex ??= new BacklinkIndex(this.wikiTargets);
+    if (this.current) this.editor?.setBacklinks(index.incoming(this.current.rel, this.items), this.openBacklink);
+    if (shouldScan) {
+      void index.scan(this.items, (path) => vault.read(path)).then(() => {
+        if (this.backlinkIndex === index) this.refreshBacklinks();
+      });
+    }
   }
 
   /** 只有云端列表加载成功才离开欢迎页。这里不读写最近笔记的记录。 */
   enterLibrary(vault: Vault, items: VaultItem[]): void {
+    this.backlinkIndex?.cancel();
+    this.backlinkIndex = null;
     this.vault = vault;
     this.preview = null;
     this.items = items;
@@ -80,25 +124,37 @@ export class NotesSession {
     this.suppressEditorChange = true;
     this.editor?.setDoc('');
     this.suppressEditorChange = false;
-    document.title = 'Superlight Note';
+    this.updateDocumentTitle();
     this.navEpoch += 1;
     this.emit();
   }
 
   private showWelcome(): void {
     if (!this.preview || !this.editor) return;
-    const { rel, text } = this.preview.welcome(getLocale());
-    if (this.current?.rel !== rel) {
-      this.items = [{ rel, name: rel, isDir: false }];
-      this.current = { rel, modified: null, size: null };
-      this.suppressEditorChange = true;
-      this.editor.setDoc(text);
-      this.suppressEditorChange = false;
-      this.statusKey = '';
-      this.statusKind = '';
-      document.title = `${displayName(rel)} · Superlight Note`;
-      this.editor.view?.requestMeasure();
+    const locale = getLocale();
+    this.items = this.preview.items(locale);
+    if (!this.current || !this.items.some(({ rel }) => rel === this.current?.rel)) {
+      this.openPreview(this.preview.welcome(locale));
     }
+  }
+
+  private openPreview(rel: string): void {
+    const text = this.items.some((item) => !item.isDir && item.rel === rel) ? this.preview?.read(rel) : undefined;
+    if (text === undefined || !this.editor) {
+      this.setStatus('wikiMissing', 'error', { name: displayName(rel) });
+      return;
+    }
+    this.current = { rel, modified: null, size: null };
+    this.suppressEditorChange = true;
+    this.editor.setDoc(text);
+    this.suppressEditorChange = false;
+    this.statusKey = '';
+    this.statusKind = '';
+    this.updateDocumentTitle();
+    this.navEpoch += 1;
+    this.refreshBacklinks();
+    this.editor.view?.scrollDOM.scrollTo(0, 0);
+    this.editor.view?.requestMeasure();
   }
 
   snapshot(): SessionSnapshot {
@@ -118,6 +174,11 @@ export class NotesSession {
       statusKind: this.statusKind,
       navEpoch: this.navEpoch,
     };
+  }
+
+  private updateDocumentTitle(): void {
+    const app = t('appName');
+    document.title = this.current ? `${displayName(this.current.rel)} · ${app}` : app;
   }
 
   /** doc＝保存状态/冲突/正文是否打开；nav＝目录、当前篇、同步。打字只触 doc，不重画列表。 */
@@ -158,6 +219,8 @@ export class NotesSession {
   /** 语言切换后按新语言重画状态和列表。 */
   refreshLocale(): void {
     if (this.preview) this.showWelcome();
+    else this.refreshBacklinks();
+    this.updateDocumentTitle();
     this.emit();
   }
 
@@ -205,6 +268,7 @@ export class NotesSession {
     if (!this.vault) return null;
     try {
       this.items = await this.vault.list();
+      this.refreshBacklinks(true);
       return null;
     } catch (error) {
       return errorText(error);
@@ -212,12 +276,13 @@ export class NotesSession {
   }
 
   async open(rel: string): Promise<void> {
-    if (this.preview && this.current?.rel !== rel) {
-      this.setStatus('wikiMissing', 'error', { name: displayName(rel) });
-      return;
-    }
     if (this.current?.rel === rel) {
       this.navEpoch += 1;
+      this.emit();
+      return;
+    }
+    if (this.preview) {
+      this.openPreview(rel);
       this.emit();
       return;
     }
@@ -238,12 +303,14 @@ export class NotesSession {
       this.suppressEditorChange = false;
 
       this.current = { rel, modified: stat.modified ?? null, size: stat.size ?? null };
+      this.backlinkIndex?.remember(rel, text);
+      this.refreshBacklinks();
       this.dirty = false;
       this.conflict = false;
       this.statusKey = '';
       this.statusVars = {};
       this.statusKind = '';
-      document.title = `${displayName(rel)} · Superlight Note`;
+      this.updateDocumentTitle();
       localStorage.setItem(LAST_NOTE_KEY, rel);
       this.editor.view?.requestMeasure();
       this.navEpoch += 1;
@@ -263,7 +330,7 @@ export class NotesSession {
       this.editor.setDoc('');
       this.suppressEditorChange = false;
     }
-    document.title = 'Superlight Note';
+    this.updateDocumentTitle();
     localStorage.removeItem(LAST_NOTE_KEY);
     this.statusKey = '';
     this.statusVars = {};
@@ -297,7 +364,9 @@ export class NotesSession {
       }
 
       this.setStatus('saving', 'saving');
-      const item = await this.vault.write(rel, this.editor.getDoc());
+      const text = this.editor.getDoc();
+      const item = await this.vault.write(rel, text);
+      this.backlinkIndex?.remember(rel, text);
       this.current = { rel, modified: item.modified ?? null, size: item.size ?? null };
       this.dirty = false;
       this.conflict = false;
@@ -321,6 +390,8 @@ export class NotesSession {
       this.editor.setDoc(text);
       this.suppressEditorChange = false;
       this.current = { rel, modified: stat.modified ?? null, size: stat.size ?? null };
+      this.backlinkIndex?.remember(rel, text);
+      this.refreshBacklinks();
       this.dirty = false;
       this.conflict = false;
       this.setStatus('reloaded', 'ok');
@@ -454,7 +525,7 @@ export class NotesSession {
       }
       if (nextCurrent !== this.current.rel) {
         this.current = { ...this.current, rel: nextCurrent };
-        document.title = `${displayName(nextCurrent)} · Superlight Note`;
+        this.updateDocumentTitle();
         localStorage.setItem(LAST_NOTE_KEY, nextCurrent);
       }
     }
@@ -499,7 +570,7 @@ export class NotesSession {
         modified: renamed.item.modified ?? null,
         size: renamed.item.size ?? null,
       };
-      document.title = `${displayName(renamed.rel)} · Superlight Note`;
+      this.updateDocumentTitle();
       localStorage.setItem(LAST_NOTE_KEY, renamed.rel);
       this.items = this.items.map((item) =>
         item.rel === previousRel ? { ...item, rel: renamed.rel, name: nextName } : item,
@@ -539,18 +610,10 @@ export class NotesSession {
   }
 
   private async openWiki(name: string): Promise<void> {
-    const wanted = name.trim().replace(/^\/+|\/+$/g, '');
-    const direct = /\.md$/i.test(wanted) ? wanted : `${wanted}.md`;
-    if (this.current?.rel === direct) return;
     const items = this.items.length > 0 ? this.items : (await this.vault?.list()) ?? [];
-    if (items.some((item) => !item.isDir && item.rel === direct)) {
-      await this.open(direct);
-      return;
-    }
-    const base = wanted.slice(Math.max(wanted.lastIndexOf('/') + 1));
-    const hit = items.find((item) => !item.isDir && /\.md$/i.test(item.rel) && displayName(item.rel) === base);
-    if (hit) await this.open(hit.rel);
-    else this.setStatus('wikiMissing', 'error', { name: wanted });
+    const hit = wikiResolver(items)(name);
+    if (hit && this.current?.rel !== hit) await this.open(hit);
+    else if (!hit) this.setStatus('wikiMissing', 'error', { name: name.trim() });
   }
 }
 

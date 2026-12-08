@@ -36,6 +36,8 @@ export function mountDesktopNav(
   let selecting = false;
   const selected = new Set<string>();
   const expanded = loadExpanded();
+  const previewExpanded = new Set<string>();
+  const visibleExpanded = () => session.previewing ? previewExpanded : expanded;
   let lastEnsuredRel: string | null = null;
   let menuEl: HTMLDivElement | null = null;
   let menuRow: HTMLElement | null = null;
@@ -201,9 +203,9 @@ export function mountDesktopNav(
 
     if (currentRel !== lastEnsuredRel) {
       lastEnsuredRel = currentRel;
-      if (currentRel && !session.previewing) {
-        ensureAncestors(currentRel, expanded);
-        saveExpanded(expanded);
+      if (currentRel) {
+        ensureAncestors(currentRel, visibleExpanded());
+        if (!session.previewing) saveExpanded(expanded);
       }
     }
 
@@ -213,16 +215,17 @@ export function mountDesktopNav(
   function appendTree(tree: HTMLElement, nodes: TreeNode[], depth: number, currentRel: string | null): void {
     for (const node of nodes) {
       tree.append(treeRow(node, depth, currentRel));
-      if (node.isDir && node.children.length > 0 && expanded.has(node.rel)) {
+      if (node.isDir && node.children.length > 0 && visibleExpanded().has(node.rel)) {
         appendTree(tree, node.children, depth + 1, currentRel);
       }
     }
   }
 
   function toggleExpand(rel: string): void {
-    if (expanded.has(rel)) expanded.delete(rel);
-    else expanded.add(rel);
-    saveExpanded(expanded);
+    const folders = visibleExpanded();
+    if (folders.has(rel)) folders.delete(rel);
+    else folders.add(rel);
+    if (!session.previewing) saveExpanded(expanded);
     renderTree();
   }
 
@@ -231,7 +234,7 @@ export function mountDesktopNav(
     row.className = 'tree-row';
     row.style.paddingLeft = `${8 + depth * 16}px`;
     const hasKids = node.isDir && node.children.length > 0;
-    const open = hasKids && expanded.has(node.rel);
+    const open = hasKids && visibleExpanded().has(node.rel);
 
     if (hasKids) {
       const chev = chevronButton(open);

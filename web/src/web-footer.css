@@ -82,17 +82,78 @@
   white-space: nowrap;
 }
 
+.web-doc-sign-in-chip > svg {
+  display: none;
+}
+
 .sidebar-collapsed .web-doc-sign-in:not([hidden]) {
   display: inline-flex;
 }
 
 @media (max-width: 800px) {
   .doc-head:has(.web-doc-sign-in:not([hidden])) {
-    grid-template-columns: auto 0 minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .head-right:has(> .web-doc-sign-in:not([hidden])) {
+    display: contents;
+  }
+
+  .head-right:has(> .web-doc-sign-in:not([hidden])) > .save-status {
+    grid-area: 1 / 2;
+    padding: 0;
+    text-align: center;
   }
 
   .web-doc-sign-in:not([hidden]) {
+    grid-area: 1 / 3;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: color-mix(in srgb, var(--accent) 45%, var(--ink));
+    font-weight: 600;
+  }
+
+  .web-doc-sign-in-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 11px;
+    min-height: 32px;
+    border-radius: 100px;
+    background: var(--accent-soft);
+  }
+
+  .web-doc-sign-in-chip > svg {
+    display: block;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
+
+  @media (hover: hover) {
+    .web-doc-sign-in:hover .web-doc-sign-in-chip {
+      background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+    }
+  }
+
+  .web-doc-sign-in:active .web-doc-sign-in-chip {
+    background: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  }
+
+  .web-doc-sign-in:focus-visible {
+    outline: none;
+  }
+
+  .web-doc-sign-in:focus-visible .web-doc-sign-in-chip {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 }
 

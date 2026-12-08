@@ -1,5 +1,5 @@
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
-import { EditorState, Compartment, ChangeSet, Prec, Transaction } from "@codemirror/state";
+import { EditorState, Compartment, ChangeSet, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import {
   defaultKeymap,
   history,
@@ -21,6 +21,8 @@ import { GFM } from "@lezer/markdown";
 import MarkdownIt from "markdown-it";
 import markdownItMark from "markdown-it-mark";
 import markdownItTaskLists from "markdown-it-task-lists";
+import { matchFrontMatter, PropertiesWidget, propertiesTheme, yamlProperties } from "./front-matter.js";
+import { lineReordering } from "./line-reorder.js";
 
 /**
  * 纯文本模式带语法高亮的扩展名族。只有 html/css/js（含 ts/json 所属族）四类：
@@ -106,54 +108,10 @@ md.use(markdownItTaskLists, { enabled: true, label: true, labelAfter: true });
 md.use(markdownItWikiLinks);
 
 /**
- * YAML/TOML-style front matter at the start of a Markdown document.
- * Opening fence on line 1 (`---` or `+++`); matching fence alone closes it.
- * Returns { from, to, body } offsets into the original string, or null.
- */
-function matchFrontMatter(src) {
-  const raw = src || "";
-  let bom = 0;
-  let text = raw;
-  if (text.charCodeAt(0) === 0xfeff) {
-    bom = 1;
-    text = text.slice(1);
-  }
-
-  const open = /^(---|\+\+\+)[ \t]*\r?\n/.exec(text);
-  if (!open) {
-    return null;
-  }
-
-  const fence = open[1];
-  let i = open[0].length;
-  while (i <= text.length) {
-    const nl = text.indexOf("\n", i);
-    const lineEnd = nl < 0 ? text.length : nl;
-    const line = text.slice(i, lineEnd).replace(/\r$/, "").trimEnd();
-    if (line === fence) {
-      const toInText = nl < 0 ? text.length : nl + 1;
-      return {
-        from: bom,
-        to: bom + toInText,
-        body: text.slice(toInText),
-      };
-    }
-
-    if (nl < 0) {
-      return null;
-    }
-
-    i = nl + 1;
-  }
-
-  return null;
-}
-
-/**
  * 标题位（用户 2026-12-07 定：标题与文件名分开）。
  * 笔记标题＝正文第一块若是 ATX 一级标题（`# 文字`）；显示时不画 `#`，可以就地编辑。
  * 没有这一行时编辑器显示浅灰「无标题」占位——占位只是画面，不写进文件。
- * 返回 `{ line, title, markEnd, empty }`：`line` 是标题位所在行（front matter 之后第一行），
+ * 返回 `{ line, title, markEnd, empty }`：`line` 是标题位所在行（YAML 后可留空行），
  * `title` 表示这行确实是 `# ` 一级标题，`markEnd` 是 `#` 与其后空格结束的位置，
  * `empty` 表示标题行存在但没有文字。
  *
@@ -161,7 +119,10 @@ function matchFrontMatter(src) {
  * 所以首块是 setext 一级标题时仍按普通一级标题渲染，标题位显示占位。
  */
 function titleSlot(doc, fm) {
-  const line = doc.lineAt(fm ? Math.min(fm.to, doc.length) : 0);
+  let line = doc.lineAt(fm ? Math.min(fm.to, doc.length) : 0);
+  while (fm?.fence === "---" && /^[ \t]*$/.test(line.text) && line.number < doc.lines) {
+    line = doc.line(line.number + 1);
+  }
   const open = /^#(?!#)(?:[ \t]+|$)/.exec(line.text);
   if (!open) {
     return { line, title: false, markEnd: line.from, empty: false };
@@ -187,6 +148,17 @@ function extractWikiLinks(src) {
     out.push({ raw: inner, id, title, from: m.index, to: m.index + m[0].length });
   }
   return out;
+}
+
+// Index actual Markdown links, not examples in code or text in the metadata block.
+function wikiTargets(src) {
+  const targets = new Set();
+  for (const token of md.parse(matchFrontMatter(src)?.body ?? src, {})) {
+    for (const child of token.children ?? []) {
+      if (child.type === "wiki_link") targets.add(child.meta.inner);
+    }
+  }
+  return [...targets];
 }
 
 /**
@@ -384,6 +356,86 @@ class TitlePlaceholderWidget extends WidgetType {
   ignoreEvent() {
     return false;
   }
+}
+
+const noBacklinks = { items: [], open: null };
+const setBacklinksEffect = StateEffect.define();
+const backlinkData = StateField.define({
+  create: () => noBacklinks,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setBacklinksEffect)) return effect.value;
+    }
+    return value;
+  },
+});
+
+// Multiline replacements and block widgets must be supplied directly, not by a viewport plugin.
+function frontMatterView(doc, documentKey, backlinks) {
+  const fm = matchFrontMatter(doc.toString());
+  const properties = fm?.fence === "---" ? yamlProperties(fm.yaml) : null;
+  if (!properties && !backlinks.items.length) {
+    return { fm, documentKey, backlinks, hasPanel: false, structured: false, decorations: Decoration.none, hidden: Decoration.none };
+  }
+  const slot = titleSlot(doc, fm);
+  const bodyStart = slot.line.from;
+  const conceal = properties
+    ? Decoration.replace({ block: true, inclusiveStart: true, inclusiveEnd: false }).range(0, bodyStart)
+    : null;
+  const ranges = conceal ? [conceal] : [];
+  if (!slot.title) {
+    ranges.push(Decoration.widget({
+      block: true, side: -2, widget: new TitlePlaceholderWidget(true, bodyStart),
+    }).range(bodyStart));
+  }
+  ranges.push(Decoration.widget({
+    block: true, side: slot.title ? 1 : -1,
+    widget: new PropertiesWidget(properties ? fm : null, properties ?? [], documentKey, backlinks),
+  }).range(slot.title ? slot.line.to : bodyStart));
+  return {
+    fm, documentKey, backlinks, hasPanel: true, structured: !!properties, editableStart: slot.markEnd,
+    decorations: Decoration.set(ranges, true),
+    hidden: conceal ? Decoration.set([conceal]) : Decoration.none,
+  };
+}
+
+const frontMatterField = StateField.define({
+  create: (state) => frontMatterView(state.doc, {}, state.field(backlinkData)),
+  update(value, tr) {
+    if (!tr.docChanged && !tr.effects.some((effect) => effect.is(setBacklinksEffect))) return value;
+    const backlinks = tr.state.field(backlinkData);
+    const reset = tr.annotation(Transaction.addToHistory) === false;
+    return frontMatterView(tr.newDoc, reset ? {} : value.documentKey, backlinks);
+  },
+  provide: (field) => [
+    EditorView.decorations.from(field, (value) => value.decorations),
+    EditorView.atomicRanges.of((view) => view.state.field(field).hidden),
+  ],
+});
+
+const keepCaretInBody = EditorState.transactionFilter.of((tr) => {
+  const caret = tr.newSelection.main;
+  const previous = tr.startState.field(frontMatterField, false);
+  if (!caret.empty || !previous?.structured || caret.head >= previous.editableStart) return tr;
+  const next = tr.state.field(frontMatterField, false);
+  if (!next?.structured || caret.head >= next.editableStart) return tr;
+  return [tr, { selection: { anchor: next.editableStart }, sequential: true }];
+});
+
+// An ordinary Backspace at the first visible line must not delete the folded YAML.
+// Explicit whole-document selections still include it.
+const protectFrontMatter = EditorState.changeFilter.of((tr) => {
+  const info = tr.startState.field(frontMatterField, false);
+  if (!info?.structured || !tr.startState.selection.main.empty || !tr.isUserEvent("delete")) return true;
+  let allowed = true;
+  tr.changes.iterChangedRanges((from, to) => {
+    if (from < info.editableStart && to > from) allowed = false;
+  });
+  return allowed;
+});
+
+function liveMarkdown() {
+  return [frontMatterField, keepCaretInBody, protectFrontMatter, livePreviewPlugin()];
 }
 
 /**
@@ -819,7 +871,7 @@ function livePreviewPlugin() {
     const deco = [];
     const tables = [];
     const doc = view.state.doc;
-    const fm = matchFrontMatter(doc.toString());
+    const { fm, structured, hasPanel } = view.state.field(frontMatterField);
     const fmTo = fm ? fm.to : -1;
     const slot = titleSlot(doc, fm);
 
@@ -867,7 +919,7 @@ function livePreviewPlugin() {
       deco.push(Decoration.replace({}).range(from, end));
     };
 
-    if (fm && fm.to > fm.from) {
+    if (!structured && fm && fm.to > fm.from) {
       deco.push(Decoration.mark({ class: "cm-md-frontmatter" }).range(fm.from, fm.to));
     }
 
@@ -877,7 +929,9 @@ function livePreviewPlugin() {
         to,
         enter(node) {
           if (fmTo >= 0 && node.from < fmTo) {
-            return false;
+            // 跳过文首块里的节点，仍进入跨过分界的父节点（包括 Document）。
+            if (node.to <= fmTo) return false;
+            return;
           }
 
           const name = node.name;
@@ -1124,7 +1178,7 @@ function livePreviewPlugin() {
           Decoration.widget({ widget: new TitlePlaceholderWidget(false, slot.markEnd), side: 1 }).range(slot.markEnd)
         );
       }
-    } else {
+    } else if (!hasPanel) {
       deco.push(
         Decoration.widget({ widget: new TitlePlaceholderWidget(true, slot.line.from), side: -1 }).range(slot.line.from)
       );
@@ -1140,7 +1194,8 @@ function livePreviewPlugin() {
         this.decorations = build(view);
       }
       update(u) {
-        if (u.docChanged || u.viewportChanged || u.selectionSet) {
+        if (u.docChanged || u.viewportChanged || u.selectionSet ||
+            u.startState.field(frontMatterField).hasPanel !== u.state.field(frontMatterField).hasPanel) {
           this.decorations = build(u.view);
         }
       }
@@ -1151,7 +1206,7 @@ function livePreviewPlugin() {
 
 /**
  * @param {HTMLElement} parent
- * @param {{ doc?: string, kind?: "markdown"|"plain", format?: string,
+ * @param {{ doc?: string, kind?: "markdown"|"plain", format?: string, lineReordering?: boolean,
  *           onChange?: (text: string) => void, onFormats?: (fmt: object) => void,
  *           onOpenLink?: (t: { href: string|null, wiki: string|null, from: number }) => void }} opts
  */
@@ -1436,7 +1491,13 @@ function createEditor(parent, opts = {}) {
     ? [
         markdown({ extensions: [GFM] }),
         syntaxHighlighting(noteHighlightStyle(dark), { fallback: false }),
-        liveComp.of([livePreviewPlugin()]),
+        backlinkData,
+        liveComp.of(liveMarkdown()),
+        EditorView.theme(propertiesTheme),
+        opts.lineReordering ? lineReordering((doc) => {
+          const slot = titleSlot(doc, matchFrontMatter(doc.toString()));
+          return slot.line.number + (slot.title ? 1 : 0);
+        }, (text) => md.parse(text, {})) : [],
         gridArrowKeymap,
       ]
     : lang
@@ -1545,6 +1606,14 @@ function createEditor(parent, opts = {}) {
     }),
   });
 
+  function showVisibleCaret() {
+    const info = view.state.field(frontMatterField, false);
+    if (info?.structured && view.state.selection.main.head < info.editableStart) {
+      view.dispatch({ selection: { anchor: info.editableStart } });
+    }
+  }
+  showVisibleCaret();
+
   queueMicrotask(() => {
     emitFormats(view.state);
     emitHistory(view.state);
@@ -1562,17 +1631,23 @@ function createEditor(parent, opts = {}) {
     setDoc(text) {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text ?? "" },
+        effects: isMd ? setBacklinksEffect.of(noBacklinks) : [],
         annotations: Transaction.addToHistory.of(false),
       });
       view.dispatch({ effects: historyComp.reconfigure([]) });
       view.dispatch({ effects: historyComp.reconfigure([history()]) });
+      showVisibleCaret();
       emitHistory(view.state);
+    },
+    setBacklinks(items, open) {
+      if (isMd) view.dispatch({ effects: setBacklinksEffect.of(items.length ? { items, open } : noBacklinks) });
     },
     setLive(on) {
       if (!isMd) return;
       view.dispatch({
-        effects: liveComp.reconfigure(on ? [livePreviewPlugin()] : []),
+        effects: liveComp.reconfigure(on ? liveMarkdown() : []),
       });
+      if (on) showVisibleCaret();
     },
     getFormats() {
       return isMd ? detectFormats(view.state) : {};
@@ -1915,10 +1990,11 @@ function toggleFormat(view, kind) {
 function renderMarkdown(src) {
   try {
     const fm = matchFrontMatter(src || "");
-    return md.render(fm ? fm.body : src || "");
+    const recognized = fm && (fm.fence !== "---" || yamlProperties(fm.yaml) !== null);
+    return md.render(recognized ? fm.body : src || "");
   } catch {
     return "<p></p>";
   }
 }
 
-export { createEditor, renderMarkdown, toggleNthTask, extractWikiLinks, matchFrontMatter, md };
+export { createEditor, renderMarkdown, toggleNthTask, extractWikiLinks, wikiTargets, matchFrontMatter, md };

@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#f9f8f7" />
-    <title>Superlight Note</title>
+    <title>极轻笔记</title>
   </head>
   <body>
     <div id="sync-live" class="sr-only" role="status" aria-live="polite"></div>
@@ -150,8 +150,11 @@
       <section id="nav-mobile" class="nav-mobile" hidden>
         <header class="list-head">
           <button id="list-back" class="list-ibtn" type="button" aria-label="返回" data-i18n-aria="back" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="list-back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m14 5-7 7 7 7M7 12h14" />
+            </svg>
+            <svg class="list-close-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+              <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z" />
             </svg>
           </button>
           <div class="list-title-wrap">
@@ -159,11 +162,6 @@
             <input id="list-search" type="search" placeholder="搜索笔记" aria-label="搜索笔记" autocomplete="off" data-i18n-placeholder="searchNotes" data-i18n-aria="searchNotes" />
           </div>
           <div class="list-acts">
-            <button id="list-search-btn" class="list-ibtn" type="button" title="搜索" aria-label="搜索" data-i18n-title="search" data-i18n-aria="search">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14z" />
-              </svg>
-            </button>
             <button id="list-sync" class="list-ibtn" type="button" data-sync="1" title="同步笔记" aria-label="同步笔记" data-i18n-title="syncNotes" data-i18n-aria="syncNotes">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                 <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z" />
@@ -184,17 +182,22 @@
                 <path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm0 12H4V6h5.17l2 2H20v10zm-8-4h2v2h2v-2h2v-2h-2v-2h-2v2h-2z" />
               </svg>
             </button>
+            <button id="list-search-btn" class="list-ibtn" type="button" title="搜索" aria-label="搜索" data-i18n-title="search" data-i18n-aria="search">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14z" />
+              </svg>
+            </button>
             <button id="list-select" class="list-ibtn" type="button" title="多选" aria-label="多选" aria-pressed="false" data-i18n-title="select" data-i18n-aria="select">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M22 7h-9v2h9V7zm0 8h-9v2h9v-2zM5.54 11L2 7.46l1.41-1.41l2.12 2.12l4.24-4.24l1.41 1.41L5.54 11zm0 8L2 15.46l1.41-1.41l2.12 2.12l4.24-4.24l1.41 1.41L5.54 19z" />
               </svg>
             </button>
-            <button id="list-select-all" class="list-text-btn" type="button" hidden>全选</button>
             <button id="list-delete" class="list-ibtn danger" type="button" title="删除" aria-label="删除" data-i18n-title="delete" data-i18n-aria="delete" hidden>
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z" />
               </svg>
             </button>
+            <button id="list-select-all" class="list-text-btn" type="button" hidden>全选</button>
           </div>
         </header>
         <div id="list-body" class="list-body"></div>
@@ -204,6 +207,16 @@
             <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
           </svg>
         </button>
+        <div id="list-sheet" class="list-sheet" hidden>
+          <button type="button" class="list-sheet-mask" aria-label="关闭" data-i18n-aria="close"></button>
+          <div class="list-sheet-card" role="dialog" aria-modal="true" aria-labelledby="list-sheet-title">
+            <div class="list-sheet-head">
+              <span id="list-sheet-mark" class="list-sheet-mark note" aria-hidden="true"></span>
+              <div id="list-sheet-title" class="list-sheet-title"></div>
+            </div>
+            <div id="list-sheet-actions" class="list-sheet-actions"></div>
+          </div>
+        </div>
       </section>
 
       <section id="editor-page" class="doc">
@@ -268,18 +281,6 @@
         </div>
       </section>
     </main>
-
-    <dialog id="sign-in-dialog" class="dlg" aria-labelledby="sign-in-title" aria-describedby="sign-in-help">
-      <form method="dialog">
-        <h2 id="sign-in-title" data-i18n="signIn">登录</h2>
-        <p id="sign-in-help" data-i18n="signInHelp">使用 Puter 账号保存笔记，并在设备之间同步。</p>
-        <p id="sign-in-status" class="status" role="status"></p>
-        <div class="dlg-actions">
-          <button type="submit" class="ghost" data-i18n="cancel">取消</button>
-          <button type="button" class="primary" id="sign-in-confirm" autofocus>使用 Puter 登录</button>
-        </div>
-      </form>
-    </dialog>
 
     <p id="boot" class="boot status" role="status" data-i18n="boot">正在打开笔记…</p>
 

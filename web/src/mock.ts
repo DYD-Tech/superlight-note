@@ -1,6 +1,5 @@
 import type { Puter, PuterApp, PuterFSItem } from './puter';
-import welcomeZh from './welcome.zh.md?raw';
-import welcomeEn from './welcome.en.md?raw';
+import { createWelcomePreview } from './welcome-preview';
 
 const APP_ID = 'app-mock';
 const ROOT = '/mock/AppData/app-mock/';
@@ -11,13 +10,18 @@ interface MockFile {
   modified: number;
 }
 
+const preview = createWelcomePreview();
+const welcomeSeed = (['zh', 'en'] as const).flatMap((locale) =>
+  preview.items(locale).filter((item) => !item.isDir).map(({ rel }) => [`notes/${rel}`, preview.read(rel) ?? '']),
+);
 const seed: Record<string, string> = {
-  'notes/欢迎.md': welcomeZh,
-  'notes/Welcome.md': welcomeEn,
+  ...Object.fromEntries(welcomeSeed),
   'notes/项目/浏览器计划.md': [
     '# 浏览器计划',
     '',
     'S1 要把笔记编辑的最小闭环先在网页应用里跑通，再逐步补冲突、改名、删除和搜索。',
+    '',
+    '语法示例见 [[欢迎]] / [[Welcome|English guide]]。',
     '',
     '## 顺序',
     '',
@@ -35,6 +39,7 @@ const seed: Record<string, string> = {
     '# 今天的想法',
     '',
     '先写下来，再慢慢整理。',
+    '也可以补到 [[项目/浏览器计划]]。',
     '',
     '- 笔记应用的第一目标是把文字安全地存下来',
     '- 自动保存要让人看得见「已保存」',

@@ -1,9 +1,11 @@
 /*
  * 手机端导航壳：全屏列表，不是把桌面侧栏收成抽屉。
- * 排法对照安卓内置笔记列表（卡片、逐层进入文件夹、右下角新建），色值用本站 token。
+ * 排法对照安卓内置笔记 #listView（分组白卡、逐层进入、长按菜单、右下角新建）。
  */
 
 .nav-mobile {
+  --list-separator: rgba(60, 60, 67, 0.29);
+  --list-secondary: #8e8e93;
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -198,7 +200,7 @@
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 8px 14px calc(94px + var(--list-bottom-extra, 0px) + env(safe-area-inset-bottom, 0px));
+  padding: 8px 14px calc(148px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
 }
@@ -215,6 +217,7 @@
 
 .list-card {
   background: var(--card);
+  border: 0.7px solid var(--list-separator);
   border-radius: 12px;
   overflow: hidden;
   flex: 0 0 auto;
@@ -241,21 +244,22 @@
   -webkit-user-select: none;
 }
 
-.list-row + .list-row::before {
+.list-row.folder {
+  gap: 11px;
+  min-height: 54px;
+  padding: 9px 7px 9px 13px;
+}
+
+.list-row.divide::after {
   content: "";
   position: absolute;
-  left: 46px;
+  left: 13px;
   right: 0;
-  top: 0;
-  height: 0.5px;
-  background: var(--line);
+  bottom: 0;
+  border-bottom: 0.7px solid var(--list-separator);
 }
 
 .list-row:hover {
-  background: var(--chip);
-}
-
-.list-row[aria-current="true"] {
   background: var(--chip);
 }
 
@@ -268,9 +272,14 @@
   justify-content: center;
 }
 
+.list-row.folder .list-mark {
+  width: 20px;
+  height: 20px;
+}
+
 .list-mark svg {
-  width: 22px;
-  height: 22px;
+  width: 100%;
+  height: 100%;
   display: block;
 }
 
@@ -279,7 +288,7 @@
 }
 
 .list-mark.note {
-  color: var(--muted);
+  color: var(--list-secondary);
 }
 
 .list-copy {
@@ -287,7 +296,6 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
 .list-name {
@@ -299,11 +307,17 @@
   text-overflow: ellipsis;
 }
 
+.list-row.folder .list-name {
+  font-size: 14px;
+  line-height: 18px;
+}
+
 .list-sub {
   display: block;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 12.5px;
+  color: var(--list-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -325,7 +339,7 @@
 .list-fab {
   position: absolute;
   right: 20px;
-  bottom: calc(18px + var(--list-bottom-extra, 0px) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
   width: 48px;
   height: 48px;
   padding: 0;
@@ -340,6 +354,13 @@
   box-shadow:
     0 1px 2px rgba(25, 57, 96, 0.1),
     0 6px 14px -5px rgba(25, 57, 96, 0.18);
+  transition:
+    transform 120ms ease,
+    background 120ms ease;
+}
+
+.nav-mobile:has(> .web-note-footer) .list-fab {
+  bottom: calc(18px + var(--list-bottom-extra, 54px) + env(safe-area-inset-bottom, 0px));
 }
 
 .list-fab svg {
@@ -350,6 +371,7 @@
 .list-fab:active {
   transform: scale(0.95);
   background: #d5e6ff;
+  box-shadow: 0 1px 3px rgba(25, 57, 96, 0.12);
 }
 
 .list-fab:focus-visible {
@@ -357,9 +379,148 @@
   outline-offset: 3px;
 }
 
+.list-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.list-sheet[hidden] {
+  display: none !important;
+}
+
+.list-sheet-mask {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+}
+
+.list-sheet-card {
+  position: relative;
+  margin: 24px;
+  width: min(400px, calc(100vw - 48px));
+  max-height: min(640px, calc(100dvh - 48px));
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+}
+
+.list-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 17px 17px 12px;
+  border-bottom: 0.5px solid color-mix(in srgb, var(--list-separator) 70%, transparent);
+}
+
+.list-sheet-mark {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.list-sheet-mark.folder {
+  color: var(--accent);
+}
+
+.list-sheet-mark.note {
+  color: var(--list-secondary);
+}
+
+.list-sheet-mark svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.list-sheet-title {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-sheet-actions {
+  padding: 7px 5px;
+  display: flex;
+  flex-direction: column;
+}
+
+.list-sheet-actions button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  appearance: none;
+  border: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  min-height: 47px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.list-sheet-actions button + button {
+  margin-top: 2px;
+}
+
+.list-sheet-actions button:active {
+  background: var(--chip);
+}
+
+.list-sheet-actions .sic {
+  flex: 0 0 auto;
+  width: 27px;
+  height: 27px;
+  margin-right: 12px;
+  border-radius: 7px;
+  background: var(--chip);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.list-sheet-actions .sic svg {
+  width: 13.5px;
+  height: 13.5px;
+  display: block;
+}
+
+.list-sheet-actions button.danger {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.list-sheet-actions button.danger .sic {
+  background: color-mix(in srgb, var(--error) 12%, var(--card));
+}
+
 @media (prefers-color-scheme: dark) {
   .nav-mobile {
     --list-bg: #000000;
+    --list-separator: rgba(84, 84, 88, 0.65);
+    --list-secondary: #98989d;
   }
 
   .list-fab {

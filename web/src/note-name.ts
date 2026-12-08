@@ -29,9 +29,8 @@ export function validateEntryName(raw: string, kind: 'note' | 'folder'): string 
 }
 
 /**
- * 正文标题＝front matter 之后第一行上的 `# 文字`。
- * 取法照编辑器 bundle 的 titleSlot（tools/note-editor-bundle/src/index.js:154）：只看那一行、
- * 不跳空行，`#` 后面必须紧跟空白或就是行尾，`##` 不算一级标题。
+ * 正文标题＝front matter 后的 `# 文字`。与编辑器的 titleSlot 一致：允许 YAML 与标题之间
+ * 留空行；没有 YAML 时只看首行。`#` 后面必须紧跟空白或就是行尾，`##` 不算一级标题。
  * 返回 null 表示那行不是 `# ` 标题；返回空串表示只有 `# ` 没有文字。
  */
 export function titleFromDoc(src: string): string | null {
@@ -45,13 +44,14 @@ export function titleFromDoc(src: string): string | null {
       const lineEnd = nl < 0 ? text.length : nl;
       if (text.slice(i, lineEnd).replace(/\r$/, '').trimEnd() === open[1]) {
         body = text.slice(nl < 0 ? text.length : nl + 1);
+        if (open[1] === '---') body = body.replace(/^(?:[ \t]*\r?\n)+/, '');
         break;
       }
       if (nl < 0) break;
       i = nl + 1;
     }
   }
-  const atx = /^#(?!#)(?:[ \t]+|$)(.*)$/.exec(body.split('\n', 1)[0]);
+  const atx = /^#(?!#)(?:[ \t]+|$)(.*)$/.exec(body.split('\n', 1)[0].replace(/\r$/, ''));
   return atx ? atx[1].trim() : null;
 }
 

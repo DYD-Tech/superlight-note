@@ -1,3 +1,10 @@
+---
+type: Quick guide
+tags:
+  - Markdown
+  - Getting started
+---
+
 # Welcome to Superlight Note
 
 Superlight Note is a Markdown notebook. Jot down an idea, sort your notes into folders, find them by name, or link related notes.
@@ -13,6 +20,8 @@ Superlight Note is a Markdown notebook. Jot down an idea, sort your notes into f
 - [ ] Write down today’s top priority
 - [ ] Give an idea a heading
 - [x] Open this example note
+
+Hover over a task and drag the six-dot handle on its left to change the order.
 
 ## Headings
 
@@ -49,7 +58,7 @@ Asterisks are a good default for emphasis. An underscore inside a word, as in `u
 - **Links with titles**: Add a title in quotes after the URL, as in [DYD Lab](https://dydlab.com/ "Open DYD Lab").
 - **Reference links**: Write `[DYD Lab][home]` and define the address at the end of the note. The editor recognizes [this reference link][home] but doesn’t open it on click.
 - **Automatic links**: Put a URL in angle brackets, like <https://dydlab.com/>, or paste it as plain text: https://dydlab.com/. For email, you can write `<mailto:hi@example.com>`.
-- **Note links**: Link to an existing note with `[[Note name]]`, like [[欢迎]]. For a note in a folder, use `[[Folder/Note name]]`.
+- **Note links**: Use `[[Note name]]` to link to a note, or `[[Folder/Note name]]` if it’s in a folder. Open **Note links** in **Examples** and follow the link back here. When **Backlinks** appears under **Properties**, it takes you back to the example.
 
 Web links open in a new tab; note links open the linked note. To edit a link, click elsewhere on its line to reveal the Markdown.
 
@@ -141,7 +150,7 @@ Raw HTML doesn’t turn into page elements. For example:
 <b>These tags won’t make this line bold</b>
 
 - **Footnotes** (`Text[^1]` and `[^1]: Note`), **math** (`$a+b$` or `$$c$$`), and **definition lists** (a term followed by a line starting with `: `) don’t get special formatting. Use a paragraph or a list instead.
-- **Front matter**: Text wrapped in `---` (YAML) or `+++` (TOML) at the top of a file is shown separately. It doesn’t change any note settings.
+- **Front matter**: Wrap YAML in `---` at the top of the file to store details like type and tags. Open **Properties** under the title and select **View YAML** to try changing a value. TOML wrapped in `+++` is also shown separately. Neither changes your note settings.
 - **Image sizes**: `<img width="…">` won’t render an image. Use Markdown image syntax; the image and the note’s width determine how large it appears.
 
 ## Write your first note

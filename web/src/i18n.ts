@@ -1,6 +1,7 @@
 export type Locale = 'zh' | 'en';
 
 const zh = {
+  appName: '极轻笔记',
   collapseSidebar: '收起侧栏',
   collapseSidebarHint: '收起侧栏（Ctrl+\\）',
   expandSidebar: '展开侧栏',
@@ -30,6 +31,9 @@ const zh = {
   langEn: 'English',
   search: '搜索',
   back: '返回',
+  close: '退出',
+  jumpTo: '返回到',
+  enterFolder: '进入',
   format: '格式',
   signedIn: '已登录',
   appId: 'appID：{id}',
@@ -54,7 +58,7 @@ const zh = {
   noMatches: '没有匹配项',
   emptyTree: '还没有笔记，点上方新建一篇。',
   emptyFolder: '这个文件夹是空的。',
-  emptyMobile: '还没有笔记，点右下角新建一篇。',
+  emptyMobile: '还没有笔记',
   collapse: '折叠',
   expand: '展开',
   more: '更多',
@@ -130,6 +134,7 @@ const zh = {
 } as const;
 
 const en: { [K in keyof typeof zh]: string } = {
+  appName: 'Superlight Note',
   collapseSidebar: 'Collapse sidebar',
   collapseSidebarHint: 'Collapse sidebar (Ctrl+\\)',
   expandSidebar: 'Expand sidebar',
@@ -159,6 +164,9 @@ const en: { [K in keyof typeof zh]: string } = {
   langEn: 'English',
   search: 'Search',
   back: 'Back',
+  close: 'Close',
+  jumpTo: 'Go to',
+  enterFolder: 'Open',
   format: 'Formatting',
   signedIn: 'Signed in',
   appId: 'App ID: {id}',
@@ -183,7 +191,7 @@ const en: { [K in keyof typeof zh]: string } = {
   noMatches: 'No matches',
   emptyTree: 'No notes yet. Create one above.',
   emptyFolder: 'This folder is empty.',
-  emptyMobile: 'No notes yet. Tap the button at the bottom right.',
+  emptyMobile: 'No notes yet',
   collapse: 'Collapse',
   expand: 'Expand',
   more: 'More',
@@ -198,7 +206,7 @@ const en: { [K in keyof typeof zh]: string } = {
   deleteFolderHint: 'Everything in the folder will be deleted too.',
   deleteFailed: 'Couldn’t delete',
   goUp: 'Go up',
-  emptyFolderCaption: 'Empty',
+  emptyFolderCaption: 'Empty folder',
   nFolders: '{n} folders',
   nNotes: '{n} notes',
   cancel: 'Cancel',

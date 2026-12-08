@@ -12,6 +12,16 @@ const NOTE_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg>';
 const CHEVRON_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.59 16.59L13.17 12L8.59 7.41L10 6l6 6l-6 6l-1.41-1.41z"/></svg>';
+const OPEN_ICON =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>';
+const RENAME_ICON =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+const NOTE_ADD_ICON =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 14h-3v3h-2v-3H8v-2h3v-3h2v3h3v2zm-3-7V3.5L18.5 9H13z"/></svg>';
+const FOLDER_ADD_ICON =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3H11v-2h3V9h2v3h3v2z"/></svg>';
+const TRASH_ICON =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg>';
 
 export interface MobileNav {
   /** 当前是否盖在编辑页上面（列表在前）。 */
@@ -35,9 +45,15 @@ export function mountMobileNav(
   let selecting = false;
   const selected = new Set<string>();
   let listOpen = true;
+  let suppressClickUntil = 0;
+  let sheetCleanup: (() => void) | null = null;
   const surface = new Set<() => void>();
   const live = byId('sync-live');
   const search = byId<HTMLInputElement>('list-search');
+  const sheet = byId('list-sheet');
+  const sheetMark = byId('list-sheet-mark');
+  const sheetTitle = byId('list-sheet-title');
+  const sheetActions = byId('list-sheet-actions');
 
   const nav: MobileNav = {
     get listOpen() {
@@ -49,9 +65,14 @@ export function mountMobileNav(
     },
     hideList() {
       listOpen = false;
+      closeSheet();
       for (const fn of surface) fn();
     },
     exitOverlay() {
+      if (sheet.hidden === false) {
+        closeSheet();
+        return true;
+      }
       if (selecting) {
         setSelecting(false);
         return true;
@@ -94,10 +115,9 @@ export function mountMobileNav(
   byId('list-create').addEventListener('click', libraryAction(() => dialogs.newNote(cwd)));
   byId('list-title').addEventListener('click', () => {
     if (!cwd || searching || selecting) return;
-    cwd = parentPath(cwd);
-    render();
-    paintChrome();
+    showJumpSheet();
   });
+  sheet.querySelector('.list-sheet-mask')!.addEventListener('click', closeSheet);
 
   function setSearching(on: boolean): void {
     searching = on;
@@ -129,9 +149,11 @@ export function mountMobileNav(
     const { items } = session.snapshot();
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      return items.filter(
-        (item) => !item.isDir && /\.md$/i.test(item.name) && displayName(item.name).toLowerCase().includes(q),
-      );
+      return items.filter((item) => {
+        const label = item.isDir ? item.name : displayName(item.name);
+        if (!label.toLowerCase().includes(q)) return false;
+        return item.isDir || /\.md$/i.test(item.name);
+      });
     }
     return items.filter((item) => parentPath(item.rel) === cwd && (item.isDir || /\.md$/i.test(item.name)));
   }
@@ -174,12 +196,19 @@ export function mountMobileNav(
     const root = byId('nav-mobile');
     root.classList.toggle('searching', searching);
     root.classList.toggle('selecting', selecting);
-    const atRoot = cwd === '' && !searching;
-    byId('list-back').hidden = atRoot && !selecting;
-    byId('list-search-btn').hidden = searching || selecting;
-    byId('list-sync').hidden = selecting;
-    byId('list-folder').hidden = selecting || searching;
-    byId('list-select').hidden = searching;
+    const overlay = searching || selecting;
+    const atRoot = cwd === '' && !overlay;
+    const back = byId('list-back');
+    back.hidden = atRoot;
+    const closeMode = overlay;
+    back.querySelector('.list-back-icon')!.toggleAttribute('hidden', closeMode);
+    back.querySelector('.list-close-icon')!.toggleAttribute('hidden', !closeMode);
+    back.setAttribute('aria-label', closeMode ? t('close') : t('back'));
+
+    byId('list-sync').hidden = overlay;
+    byId('list-folder').hidden = overlay;
+    byId('list-search-btn').hidden = overlay;
+    byId('list-select').hidden = overlay;
     byId('list-select').setAttribute('aria-pressed', selecting ? 'true' : 'false');
     const all = visibleItems();
     const allSelected = all.length > 0 && all.every((item) => selected.has(item.rel));
@@ -187,12 +216,12 @@ export function mountMobileNav(
     selectAll.hidden = !selecting;
     selectAll.textContent = allSelected ? t('deselectAll') : t('selectAll');
     byId('list-delete').hidden = !selecting || selected.size === 0;
-    byId('list-create').hidden = selecting || searching;
+    byId('list-create').hidden = overlay;
 
     if (searching) return;
     const title = byId('list-title');
     title.textContent = cwd ? displayName(entryName(cwd)) : t('notes');
-    title.title = cwd ? t('goUp') : '';
+    title.title = cwd ? t('jumpTo') : '';
   }
 
   function folderCaption(rel: string, items: VaultItem[]): string {
@@ -201,19 +230,24 @@ export function mountMobileNav(
     const folders = kids.filter((item) => item.isDir).length;
     if (files === 0 && folders === 0) return t('emptyFolderCaption');
     const parts: string[] = [];
-    if (folders) parts.push(t('nFolders', { n: folders }));
     if (files) parts.push(t('nNotes', { n: files }));
+    if (folders) parts.push(t('nFolders', { n: folders }));
     return parts.join(' · ');
   }
 
   function render(): void {
     if (wasPreview && !session.previewing) {
+      cwd = '';
       searching = false;
       searchQuery = '';
       search.value = '';
     }
     wasPreview = session.previewing;
-    const { items, currentRel, syncState, syncText } = session.snapshot();
+    const { items, syncState, syncText } = session.snapshot();
+    if (session.previewing && cwd && !items.some((item) => item.isDir && item.rel === cwd)) cwd = '';
+    if (cwd && !items.some((item) => item.isDir && item.rel === cwd)) {
+      while (cwd && !items.some((item) => item.isDir && item.rel === cwd)) cwd = parentPath(cwd);
+    }
     paintSyncButton(byId<HTMLButtonElement>('list-sync'), syncState, live, syncText);
     paintChrome();
 
@@ -221,15 +255,27 @@ export function mountMobileNav(
     body.replaceChildren();
 
     if (searchQuery) {
+      const q = searchQuery.toLowerCase();
       const hits = items
-        .filter((item) => !item.isDir && /\.md$/i.test(item.name))
-        .filter((file) => displayName(file.name).toLowerCase().includes(searchQuery.toLowerCase()))
-        .sort((a, b) => a.name.localeCompare(b.name, collatorLocale()));
-      if (hits.length === 0) {
+        .filter((item) => {
+          const label = item.isDir ? item.name : displayName(item.name);
+          if (!label.toLowerCase().includes(q)) return false;
+          return item.isDir || /\.md$/i.test(item.name);
+        })
+        .sort((a, b) => {
+          if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+          const an = a.isDir ? a.name : displayName(a.name);
+          const bn = b.isDir ? b.name : displayName(b.name);
+          return an.localeCompare(bn, collatorLocale());
+        });
+      const folders = hits.filter((item) => item.isDir);
+      const files = hits.filter((item) => !item.isDir);
+      if (folders.length === 0 && files.length === 0) {
         body.append(emptyLine(t('noMatches')));
         return;
       }
-      body.append(card(hits.map((file) => noteRow(file, currentRel))));
+      if (folders.length) body.append(card(folders.map((folder, i) => folderRow(folder, items, i < folders.length - 1))));
+      if (files.length) body.append(card(files.map((file, i) => noteRow(file, i < files.length - 1))));
       return;
     }
 
@@ -241,12 +287,12 @@ export function mountMobileNav(
       .sort((a, b) => a.name.localeCompare(b.name, collatorLocale()));
 
     if (folders.length === 0 && files.length === 0) {
-      body.append(emptyLine(cwd ? t('emptyFolder') : t('emptyMobile')));
+      body.append(emptyLine(cwd ? t('emptyFolderCaption') : t('emptyMobile')));
       return;
     }
 
-    if (folders.length) body.append(card(folders.map((folder) => folderRow(folder, items))));
-    if (files.length) body.append(card(files.map((file) => noteRow(file, currentRel))));
+    if (folders.length) body.append(card(folders.map((folder, i) => folderRow(folder, items, i < folders.length - 1))));
+    if (files.length) body.append(card(files.map((file, i) => noteRow(file, i < files.length - 1))));
   }
 
   function emptyLine(text: string): HTMLParagraphElement {
@@ -263,36 +309,49 @@ export function mountMobileNav(
     return wrap;
   }
 
-  function folderRow(folder: VaultItem, items: VaultItem[]): HTMLButtonElement {
+  function folderRow(folder: VaultItem, items: VaultItem[], divide: boolean): HTMLButtonElement {
     const button = rowButton();
     button.classList.add('folder');
+    if (divide) button.classList.add('divide');
     if (selecting) {
       button.setAttribute('aria-pressed', selected.has(folder.rel) ? 'true' : 'false');
       button.append(checkBox(), copy(folder.name, folderCaption(folder.rel, items)));
-      button.addEventListener('click', () => toggleSelected(folder.rel));
+      button.addEventListener('click', () => {
+        if (Date.now() < suppressClickUntil) return;
+        toggleSelected(folder.rel);
+      });
       return button;
     }
     button.append(mark(FOLDER_ICON, 'folder'), copy(folder.name, folderCaption(folder.rel, items)), chevron());
     button.addEventListener('click', () => {
+      if (Date.now() < suppressClickUntil) return;
       cwd = folder.rel;
       paintChrome();
       render();
     });
+    bindLongPress(button, () => showItemSheet(folder));
     return button;
   }
 
-  function noteRow(file: VaultItem, currentRel: string | null): HTMLButtonElement {
+  function noteRow(file: VaultItem, divide: boolean): HTMLButtonElement {
     const button = rowButton();
     button.dataset.rel = file.rel;
-    if (!selecting && currentRel === file.rel) button.setAttribute('aria-current', 'true');
+    if (divide) button.classList.add('divide');
     if (selecting) {
       button.setAttribute('aria-pressed', selected.has(file.rel) ? 'true' : 'false');
       button.append(checkBox(), copy(displayName(file.name)));
-      button.addEventListener('click', () => toggleSelected(file.rel));
+      button.addEventListener('click', () => {
+        if (Date.now() < suppressClickUntil) return;
+        toggleSelected(file.rel);
+      });
       return button;
     }
     button.append(mark(NOTE_ICON, 'note'), copy(displayName(file.name)));
-    button.addEventListener('click', () => void session.open(file.rel));
+    button.addEventListener('click', () => {
+      if (Date.now() < suppressClickUntil) return;
+      void session.open(file.rel);
+    });
+    bindLongPress(button, () => showItemSheet(file));
     return button;
   }
 
@@ -331,6 +390,179 @@ export function mountMobileNav(
     span.className = 'list-chev';
     span.innerHTML = CHEVRON_ICON;
     return span;
+  }
+
+  function bindLongPress(el: HTMLElement, cb: () => void): void {
+    let timer = 0;
+    let ox = 0;
+    let oy = 0;
+    const clear = () => {
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = 0;
+      }
+    };
+    el.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      ox = event.clientX;
+      oy = event.clientY;
+      clear();
+      timer = window.setTimeout(() => {
+        timer = 0;
+        suppressClickUntil = Date.now() + 800;
+        cb();
+      }, 500);
+    });
+    el.addEventListener('pointermove', (event) => {
+      if (!timer) return;
+      if (Math.abs(event.clientX - ox) > 8 || Math.abs(event.clientY - oy) > 8) clear();
+    });
+    el.addEventListener('pointerup', clear);
+    el.addEventListener('pointercancel', clear);
+    el.addEventListener('lostpointercapture', clear);
+  }
+
+  function closeSheet(): void {
+    if (sheetCleanup) {
+      sheetCleanup();
+      sheetCleanup = null;
+    }
+    sheet.hidden = true;
+    sheetActions.replaceChildren();
+  }
+
+  function openSheet(title: string, kind: 'folder' | 'note', rows: Array<{
+    label: string;
+    icon: string;
+    action: () => void;
+    danger?: boolean;
+  }>): void {
+    closeSheet();
+    sheetMark.className = `list-sheet-mark ${kind}`;
+    sheetMark.innerHTML = kind === 'folder' ? FOLDER_ICON : NOTE_ICON;
+    sheetTitle.textContent = title;
+    for (const row of rows) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      if (row.danger) button.classList.add('danger');
+      const icon = document.createElement('span');
+      icon.className = 'sic';
+      icon.innerHTML = row.icon;
+      const label = document.createElement('span');
+      label.textContent = row.label;
+      button.append(icon, label);
+      button.addEventListener('click', () => {
+        closeSheet();
+        row.action();
+      });
+      sheetActions.append(button);
+    }
+    sheet.hidden = false;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeSheet();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    sheetCleanup = () => document.removeEventListener('keydown', onKey);
+  }
+
+  function showJumpSheet(): void {
+    const parts = cwd.split('/').filter(Boolean);
+    if (parts.length === 0) return;
+    const rows = [
+      {
+        label: t('notes'),
+        icon: FOLDER_ICON,
+        action: () => {
+          cwd = '';
+          paintChrome();
+          render();
+        },
+      },
+      ...parts.slice(0, -1).map((name, index) => {
+        const rel = parts.slice(0, index + 1).join('/');
+        return {
+          label: name,
+          icon: FOLDER_ICON,
+          action: () => {
+            cwd = rel;
+            paintChrome();
+            render();
+          },
+        };
+      }),
+    ];
+    openSheet(t('jumpTo'), 'folder', rows);
+  }
+
+  function showItemSheet(item: VaultItem): void {
+    if (searching || selecting) return;
+    if (item.isDir) {
+      openSheet(item.name, 'folder', [
+        {
+          label: t('enterFolder'),
+          icon: FOLDER_ICON,
+          action: () => {
+            cwd = item.rel;
+            paintChrome();
+            render();
+          },
+        },
+        {
+          label: t('newNote'),
+          icon: NOTE_ADD_ICON,
+          action: libraryAction(() => dialogs.newNote(item.rel)),
+        },
+        {
+          label: t('newFolder'),
+          icon: FOLDER_ADD_ICON,
+          action: libraryAction(() => dialogs.newFolder(item.rel)),
+        },
+        {
+          label: t('rename'),
+          icon: RENAME_ICON,
+          action: libraryAction(() => askRename(item)),
+        },
+        {
+          label: t('delete'),
+          icon: TRASH_ICON,
+          danger: true,
+          action: libraryAction(() => askDelete(item)),
+        },
+      ]);
+      return;
+    }
+    openSheet(displayName(item.name), 'note', [
+      {
+        label: t('open'),
+        icon: OPEN_ICON,
+        action: () => void session.open(item.rel),
+      },
+      {
+        label: t('rename'),
+        icon: RENAME_ICON,
+        action: libraryAction(() => askRename(item)),
+      },
+      {
+        label: t('delete'),
+        icon: TRASH_ICON,
+        danger: true,
+        action: libraryAction(() => askDelete(item)),
+      },
+    ]);
+  }
+
+  function askRename(item: VaultItem): void {
+    const kind = item.isDir ? 'folder' : 'note';
+    dialogs.rename(item.name, kind, async (name) => session.rename(item.rel, name));
+  }
+
+  function askDelete(item: VaultItem): void {
+    const title = t('deleteNamed', { name: item.isDir ? item.name : displayName(item.name) });
+    const text = item.isDir ? t('deleteFolderHint') : '';
+    dialogs.ask(title, text, t('delete'), () => void runDelete([item.rel]));
   }
 
   session.subscribe(render, 'nav');

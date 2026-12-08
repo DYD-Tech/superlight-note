@@ -1,7 +1,8 @@
 import './style.css';
 import './nav-mobile.css';
 import { applyStaticI18n, onLocaleChange, t } from './i18n';
-import { errorText, loadPuter, type Puter } from './puter';
+import { errorText } from './error-text';
+import { loadPuter, type Puter } from './puter';
 import { Vault } from './vault';
 import { byId } from './dom';
 import { LAST_NOTE_KEY, NotesSession } from './notes-session';
@@ -18,6 +19,7 @@ import { createWelcomePreview } from './welcome-preview';
 
 function start(): void {
   initWebLocale();
+  document.title = t('appName');
   applyStaticI18n();
   void boot();
 }

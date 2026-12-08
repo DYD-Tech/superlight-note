@@ -18,6 +18,7 @@ export async function mountEditorPage(
   const editor = bundle.createEditor(byId('editor-host'), {
     doc: '',
     kind: 'markdown',
+    lineReordering: true,
     onChange: () => session.onEditorChange(),
     onOpenLink: (target) => session.onOpenLink(target),
     onFormats: (fmt) => fmtBar?.setFormats(fmt),
@@ -28,7 +29,7 @@ export async function mountEditorPage(
     redo: () => editor.redo(),
     rename,
   });
-  session.bindEditor(editor);
+  session.bindEditor(editor, bundle.wikiTargets);
 
   byId('conflict-reload').addEventListener('click', () => void session.reloadCurrent());
   byId('conflict-overwrite').addEventListener('click', () => void session.saveNow({ force: true }));

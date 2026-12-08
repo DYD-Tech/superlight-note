@@ -1,5 +1,5 @@
-import { byId } from './dom';
-import { onLocaleChange, t, type I18nKey } from './i18n';
+import signInHtml from './web-sign-in.html?raw';
+import { applyStaticI18n, onLocaleChange, t, type I18nKey } from './i18n';
 import { loadPuter, type Puter } from './puter';
 
 type AuthStatus = 'loginLoading' | 'loginUnavailable' | 'signingIn' | 'signInCanceled'
@@ -9,9 +9,13 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
   show(): void;
   start(): void;
 } {
-  const dialog = byId<HTMLDialogElement>('sign-in-dialog');
-  const confirm = byId<HTMLButtonElement>('sign-in-confirm');
-  const status = byId('sign-in-status');
+  const template = document.createElement('template');
+  template.innerHTML = signInHtml;
+  const dialog = template.content.querySelector('dialog')!;
+  const confirm = dialog.querySelector<HTMLButtonElement>('#sign-in-confirm')!;
+  const status = dialog.querySelector<HTMLElement>('#sign-in-status')!;
+  applyStaticI18n(dialog);
+  document.body.append(dialog);
   let puter: Puter | null = null;
   let busy = false;
   let message: AuthStatus | null = null;
