@@ -23,7 +23,7 @@ export function mountWebFooters(
 
   const editorSignIn = document.createElement('button');
   editorSignIn.type = 'button';
-  editorSignIn.className = 'web-doc-sign-in ghost';
+  editorSignIn.className = 'web-doc-sign-in';
   editorSignIn.setAttribute('aria-haspopup', 'dialog');
   editorSignIn.setAttribute('aria-controls', 'sign-in-dialog');
   const editorSignInChip = document.createElement('span');

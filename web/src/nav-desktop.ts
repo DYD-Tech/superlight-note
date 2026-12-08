@@ -274,11 +274,7 @@ export function mountDesktopNav(
       page.addEventListener('click', () => void session.open(node.rel));
     }
 
-    if (session.previewing) {
-      row.append(page);
-      return row;
-    }
-
+    // 访客欢迎页也显示三点/右键菜单；需要笔记库的操作走 libraryAction 打开登录。
     const more = moreButton();
     more.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -357,26 +353,26 @@ export function mountDesktopNav(
     };
 
     if (node.isDir) {
-      add(t('newNote'), () => {
+      add(t('newNote'), libraryAction(() => {
         expandDir(node.rel);
         dialogs.newNote(node.rel);
-      });
-      add(t('newFolder'), () => {
+      }));
+      add(t('newFolder'), libraryAction(() => {
         expandDir(node.rel);
         dialogs.newFolder(node.rel);
-      });
+      }));
       sep();
-      add(t('rename'), () => askRename(node));
+      add(t('rename'), libraryAction(() => askRename(node)));
       add(t('copyWiki'), () => void copyWiki(node));
       sep();
-      add(t('delete'), () => askDelete(node), true);
+      add(t('delete'), libraryAction(() => askDelete(node)), true);
     } else {
       add(t('open'), () => void session.open(node.rel));
       sep();
       add(t('copyWiki'), () => void copyWiki(node));
       sep();
-      add(t('rename'), () => askRename(node));
-      add(t('delete'), () => askDelete(node), true);
+      add(t('rename'), libraryAction(() => askRename(node)));
+      add(t('delete'), libraryAction(() => askDelete(node)), true);
     }
 
     document.body.append(menu);
