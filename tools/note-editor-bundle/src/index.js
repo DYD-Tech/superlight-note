@@ -38,9 +38,22 @@ function codeLanguage(format) {
 }
 
 /**
+ * 空笔记在 Markdown 里要长得像 Notion：标题行和正文行分开。
+ * `""` / `"\n"` / 只有一行空 `# ` → 归一成 `# \n`（空标题 + 空正文），下方向键才有第二行可去。
+ * 已有正文、只是没写 `# ` 的笔记不改，仍用块级「无标题」占位。
+ */
+function ensureMarkdownScaffold(text) {
+  const raw = text ?? "";
+  if (raw === "" || raw === "\n") return "# \n";
+  if (/^#(?!#)[ \t]*$/.test(raw)) return "# \n";
+  return raw;
+}
+
+/**
  * 标题位（用户 2026-12-07 定：标题与文件名分开）。
  * 笔记标题＝正文第一块若是 ATX 一级标题（`# 文字`）；显示时不画 `#`，可以就地编辑。
  * 没有这一行时编辑器显示浅灰「无标题」占位——占位只是画面，不写进文件。
+ * 空笔记应先经 ensureMarkdownScaffold 变成 `# \n`，此时是行内占位，标题与正文各一行。
  * 返回 `{ line, title, markEnd, empty }`：`line` 是标题位所在行（YAML 后可留空行），
  * `title` 表示这行确实是 `# ` 一级标题，`markEnd` 是 `#` 与其后空格结束的位置，
  * `empty` 表示标题行存在但没有文字。
@@ -265,38 +278,66 @@ class ListMarkWidget extends WidgetType {
 }
 
 /**
- * 「无标题」占位：只是画面，不在文档里，所以删不掉、保存也不带它。
- * `block` 为真＝首行不是 `# ` 标题，占位单独占一行浮在正文上方；
- * 为假＝标题行存在但没写字，占位接在藏掉的 `# ` 后面。
- * 点占位由控件自己的 mousedown 把光标送到标题位（`pos`），接着打字就起标题（见 createEditor 的 inputHandler）。
+ * 点「无标题」：光标进标题位。还没有 `# ` 时先插入空标题行并留出正文行（`# \n`），
+ * 这样标题和正文是两个位置——对标 Notion。不要只插 `# ` 不换行，否则正文没地方点。
+ */
+function focusTitlePlaceholder(view) {
+  view.focus();
+  const doc = view.state.doc;
+  const slot = titleSlot(doc, matchFrontMatter(doc.toString()));
+  if (!slot.title) {
+    view.dispatch({
+      changes: { from: slot.line.from, insert: "# \n" },
+      selection: { anchor: slot.line.from + 2 },
+      userEvent: "input",
+    });
+    return;
+  }
+  // 只有标题一行时补一个空正文行，避免下方向键跑到行尾画出异常大光标。
+  if (slot.line.number >= doc.lines) {
+    view.dispatch({
+      changes: { from: slot.line.to, insert: "\n" },
+      selection: { anchor: slot.markEnd },
+      userEvent: "input",
+    });
+    return;
+  }
+  view.dispatch({ selection: { anchor: slot.markEnd } });
+}
+
+/**
+ * 块级「无标题」占位：首行还不是 `# ` 时浮在正文上方（画面，不进文档）。
+ * 空 `# ` 标题行改用 CSS ::before，不再挂行内 widget，避免光标把字挤开。
+ * 点占位见 focusTitlePlaceholder。
  */
 class TitlePlaceholderWidget extends WidgetType {
-  constructor(block, pos) {
+  constructor(pos) {
     super();
-    this.block = block;
     this.pos = pos;
   }
 
   eq(other) {
-    return other.block === this.block && other.pos === this.pos;
+    return other.pos === this.pos;
   }
 
   toDOM(view) {
-    const el = document.createElement(this.block ? "div" : "span");
-    el.className = this.block ? "cm-md-title-ph cm-md-title-ph-block" : "cm-md-title-ph";
+    const el = document.createElement("div");
+    el.className = "cm-md-title-ph cm-md-title-ph-block";
     el.textContent = "无标题";
-    // 控件里的坐标不一定映射回文档位置（块级占位画在行元素内部），所以自己把光标送到标题位。
-    el.addEventListener("mousedown", (event) => {
+    // 控件坐标不能映射回标题位；触屏用 pointerdown（勿再叠加 touchend，会连落两次）。
+    const onDown = (event) => {
+      if (event.button != null && event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
-      view.focus();
-      view.dispatch({ selection: { anchor: this.pos } });
-    });
+      focusTitlePlaceholder(view);
+    };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("mousedown", onDown);
     return el;
   }
 
   ignoreEvent() {
-    return false;
+    return true;
   }
 }
 
@@ -327,7 +368,7 @@ function frontMatterView(doc, documentKey, backlinks) {
   const ranges = conceal ? [conceal] : [];
   if (!slot.title) {
     ranges.push(Decoration.widget({
-      block: true, side: -2, widget: new TitlePlaceholderWidget(true, bodyStart),
+      block: true, side: -2, widget: new TitlePlaceholderWidget(bodyStart),
     }).range(bodyStart));
   }
   ranges.push(Decoration.widget({
@@ -1112,17 +1153,16 @@ function livePreviewPlugin() {
       );
     }
 
-    // 标题位占位（画面，不进文档）：标题行空着 → 占位接在藏掉的 `# ` 后面；
-    // 首行不是 `# ` → 占位自己占一行，浮在正文上方。
+    // 标题位占位（画面，不进文档）：
+    // 空标题行用行 class + CSS ::before（绝对定位），光标进去不会把「无标题」挤开；
+    // 首行不是 `# ` → 仍用块级 widget 浮在正文上方。
     if (slot.title) {
       if (slot.empty) {
-        deco.push(
-          Decoration.widget({ widget: new TitlePlaceholderWidget(false, slot.markEnd), side: 1 }).range(slot.markEnd)
-        );
+        deco.push(Decoration.line({ class: "cm-md-title-empty" }).range(slot.line.from));
       }
     } else if (!hasPanel) {
       deco.push(
-        Decoration.widget({ widget: new TitlePlaceholderWidget(true, slot.line.from), side: -1 }).range(slot.line.from)
+        Decoration.widget({ widget: new TitlePlaceholderWidget(slot.line.from), side: -1 }).range(slot.line.from)
       );
     }
 
@@ -1240,9 +1280,20 @@ function createEditor(parent, opts = {}) {
           paddingTop: "0",
           paddingBottom: "20px",
         },
-        // 「无标题」占位只是画面，用三级灰（跟 front matter、次要文字同一档 var(--dim)）。
-        ".cm-md-title-ph": { color: "var(--dim)" },
-        // 首行不是 `# ` 时占位自己占一行，字号跟标题一致，才看得出那是标题位。
+        // 空标题行的「无标题」：绝对定位叠在行上，不占排版宽度，点进去光标不会把它挤走。
+        ".cm-line.cm-md-title.cm-md-title-empty": { position: "relative" },
+        ".cm-line.cm-md-title.cm-md-title-empty::before": {
+          content: '"无标题"',
+          position: "absolute",
+          left: "0",
+          top: "0",
+          color: "var(--dim)",
+          fontWeight: "700",
+          pointerEvents: "none",
+          userSelect: "none",
+        },
+        // 块级「无标题」占位（首行还不是 `# `）：仍是可点的控件。
+        ".cm-md-title-ph": { color: "var(--dim)", cursor: "text" },
         ".cm-md-title-ph-block": {
           display: "block",
           fontSize: "40px",
@@ -1250,7 +1301,9 @@ function createEditor(parent, opts = {}) {
           fontWeight: "700",
           color: "var(--dim)",
           paddingTop: "0",
-          paddingBottom: "20px",
+          paddingBottom: "0",
+          marginBottom: "20px",
+          cursor: "text",
         },
         // 源码模式的表格：数值取 rnx 的 .notion-simple-table（14px，R:3014-3019）与 td（8px 8px，R:3032-3036），
         // 格子里再叠一层正文块的 3px（R:919），于是竖向净留白 11px、横向 10px，和渲染视图一致。
@@ -1477,6 +1530,21 @@ function createEditor(parent, opts = {}) {
       if (u.docChanged && onChange) onChange(u.state.doc.toString());
       if (isMd && (u.docChanged || u.selectionSet)) emitFormats(u.state);
       if (u.docChanged) emitHistory(u.state);
+      // 删成空文档、或只剩一行空 `# ` 时立刻回到「空标题 + 空正文」，
+      // 避免下方向键没有第二行、在行尾画出超大光标。
+      if (isMd && u.docChanged) {
+        const raw = u.state.doc.toString();
+        if (raw === "" || raw === "\n" || /^#(?!#)[ \t]*$/.test(raw)) {
+          queueMicrotask(() => {
+            if (view.state.doc.toString() !== raw) return;
+            view.dispatch({
+              changes: { from: 0, to: view.state.doc.length, insert: "# \n" },
+              selection: { anchor: 2 },
+              annotations: Transaction.addToHistory.of(false),
+            });
+          });
+        }
+      }
     }),
     EditorView.domEventHandlers({
       // 点链接直接跳（2026-12-07 定：没有单独的预览态，这个界面就是最终界面，先得像个成品能用）。
@@ -1543,7 +1611,7 @@ function createEditor(parent, opts = {}) {
   const view = new EditorView({
     parent,
     state: EditorState.create({
-      doc: opts.doc ?? "",
+      doc: isMd ? ensureMarkdownScaffold(opts.doc) : (opts.doc ?? ""),
       extensions,
     }),
   });
@@ -1571,13 +1639,18 @@ function createEditor(parent, opts = {}) {
      * 替换本身不进撤销记录，换完把整份记录清空，撤销/重做两枚按钮随之变灰。
      */
     setDoc(text) {
+      const next = isMd ? ensureMarkdownScaffold(text) : (text ?? "");
+      // 整篇替换不是用户编辑：暂时摘掉 onChange，避免空文件被 scaffold 成 `# \n` 时误报脏。
+      const prevOnChange = onChange;
+      onChange = null;
       view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text ?? "" },
+        changes: { from: 0, to: view.state.doc.length, insert: next },
         effects: isMd ? setBacklinksEffect.of(noBacklinks) : [],
         annotations: Transaction.addToHistory.of(false),
       });
       view.dispatch({ effects: historyComp.reconfigure([]) });
       view.dispatch({ effects: historyComp.reconfigure([history()]) });
+      onChange = prevOnChange;
       showVisibleCaret();
       emitHistory(view.state);
     },
@@ -1619,6 +1692,37 @@ function createEditor(parent, opts = {}) {
     },
     focus() {
       view.focus();
+    },
+    placeEmptyTitleCaret(focus = false) {
+      if (!isMd) return false;
+      const doc = view.state.doc;
+      const slot = titleSlot(doc, matchFrontMatter(doc.toString()));
+      if (!slot.empty) return false;
+      view.dispatch({ selection: { anchor: slot.markEnd } });
+      if (focus) view.focus();
+      return true;
+    },
+    handleTitleClick(event) {
+      if (!isMd || event.button !== 0) return false;
+      const doc = view.state.doc;
+      const slot = titleSlot(doc, matchFrontMatter(doc.toString()));
+      if (!slot.title) return false;
+      const row = view.contentDOM.querySelector(".cm-line.cm-md-title");
+      if (!row || doc.lineAt(view.posAtDOM(row)).from !== slot.line.from) return false;
+      const rect = row.getBoundingClientRect();
+      let anchor;
+      if (event.clientY >= rect.bottom && slot.line.number + 1 === doc.lines && doc.line(doc.lines).length === 0) {
+        anchor = doc.length;
+      } else if (event.clientY >= rect.top && event.clientY < rect.bottom) {
+        const clicked = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+        if (slot.empty || clicked == null || clicked < slot.markEnd) anchor = slot.markEnd;
+      }
+      if (anchor === undefined) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      view.dispatch({ selection: { anchor } });
+      view.focus();
+      return true;
     },
     /** Replace first [[oldInner]] with [[title]]. Returns true if replaced. */
     replaceWikiCanonical(oldInner, title) {
@@ -1929,4 +2033,4 @@ function toggleFormat(view, kind) {
   }
 }
 
-export { createEditor, toggleNthTask, extractWikiLinks, wikiTargets, matchFrontMatter };
+export { createEditor, toggleNthTask, extractWikiLinks, wikiTargets, matchFrontMatter, ensureMarkdownScaffold };

@@ -3,6 +3,7 @@ import { t } from './i18n';
 import type { NotesSession } from './notes-session';
 
 export interface Dialogs {
+  confirmLeaveEditor(action: () => void): void;
   newNote(dir?: string): void;
   newFolder(dir?: string): void;
   rename(
@@ -15,10 +16,47 @@ export interface Dialogs {
 
 export function mountDialogs(session: NotesSession): Dialogs {
   let askAction: (() => void) | null = null;
-  let noteDir = '';
+  const leaveDialog = byId<HTMLDialogElement>('leave-editor-dialog');
+  const leaveError = byId('leave-editor-error');
+  const leaveSave = byId<HTMLButtonElement>('leave-editor-save');
+  const leaveDiscard = byId<HTMLButtonElement>('leave-editor-discard');
+  let afterLeave: (() => void) | null = null;
   let folderDir = '';
   let renameSubmit: ((name: string) => Promise<{ ok: true } | { ok: false; message: string }>) | null =
     null;
+
+  function confirmLeaveEditor(action: () => void): void {
+    if (leaveDialog.open) return;
+    afterLeave = action;
+    leaveError.hidden = true;
+    leaveDialog.showModal();
+  }
+
+  function finishLeave(): void {
+    const action = afterLeave;
+    leaveDialog.close();
+    action?.();
+  }
+
+  leaveDialog.addEventListener('close', () => {
+    if (!leaveDialog.open) afterLeave = null;
+  });
+  byId('leave-editor-cancel').addEventListener('click', () => leaveDialog.close());
+  leaveDiscard.addEventListener('click', () => {
+    if (session.discardEdits()) finishLeave();
+  });
+  leaveSave.addEventListener('click', async () => {
+    const action = afterLeave;
+    leaveSave.disabled = leaveDiscard.disabled = true;
+    const saved = await session.saveNow();
+    leaveSave.disabled = leaveDiscard.disabled = false;
+    if (!leaveDialog.open || afterLeave !== action) return;
+    if (saved) finishLeave();
+    else {
+      leaveError.textContent = session.snapshot().statusText;
+      leaveError.hidden = false;
+    }
+  });
 
   function openAsk(title: string, text: string, confirmLabel: string, action: () => void): void {
     byId('ask-title').textContent = title;
@@ -35,16 +73,17 @@ export function mountDialogs(session: NotesSession): Dialogs {
     askAction = null;
   }
 
-  function openNewNote(dir = ''): void {
-    noteDir = dir;
-    const dialog = byId<HTMLDialogElement>('new-note-dialog');
-    const input = byId<HTMLInputElement>('new-note-name');
-    const error = byId('new-note-error');
-    input.value = '';
-    error.textContent = '';
-    delete error.dataset.kind;
-    dialog.showModal();
-    input.focus();
+  let creatingNote = false;
+
+  async function openNewNote(dir = ''): Promise<void> {
+    if (creatingNote) return;
+    creatingNote = true;
+    try {
+      const result = await session.createNote(dir);
+      if (!result.ok) openAsk(t('newNote'), result.message, t('close'), () => {});
+    } finally {
+      creatingNote = false;
+    }
   }
 
   function openNewFolder(dir = ''): void {
@@ -59,13 +98,6 @@ export function mountDialogs(session: NotesSession): Dialogs {
     input.focus();
   }
 
-  byId('new-note-cancel').addEventListener('click', () => {
-    byId<HTMLDialogElement>('new-note-dialog').close();
-  });
-  byId('new-note-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    void submitNewNote();
-  });
   byId('new-folder-cancel').addEventListener('click', () => {
     byId<HTMLDialogElement>('new-folder-dialog').close();
   });
@@ -86,19 +118,6 @@ export function mountDialogs(session: NotesSession): Dialogs {
     closeAsk();
     if (action) action();
   });
-
-  async function submitNewNote(): Promise<void> {
-    const error = byId('new-note-error');
-    const name = byId<HTMLInputElement>('new-note-name').value;
-    error.dataset.kind = 'error';
-    const result = await session.createNote(name, noteDir);
-    if (!result.ok) {
-      error.textContent = result.message;
-      return;
-    }
-    error.textContent = '';
-    byId<HTMLDialogElement>('new-note-dialog').close();
-  }
 
   async function submitNewFolder(): Promise<void> {
     const error = byId('new-folder-error');
@@ -150,6 +169,6 @@ export function mountDialogs(session: NotesSession): Dialogs {
     newNote: openNewNote,
     newFolder: openNewFolder,
     rename: openRename,
-    ask: openAsk,
+    ask: openAsk, confirmLeaveEditor,
   };
 }

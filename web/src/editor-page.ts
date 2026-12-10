@@ -11,11 +11,12 @@ export interface EditorPage {
 /** 共用编辑页：顶栏、格式栏、正文、冲突条。不知道侧栏或列表长什么样。 */
 export async function mountEditorPage(
   session: NotesSession,
-  rename: () => void = () => void session.applyTitleAsName(),
+  rename: () => void,
 ): Promise<EditorPage> {
   const bundle = await loadEditorBundle();
   let fmtBar: ReturnType<typeof createFmtBar> | null = null;
-  const editor = bundle.createEditor(byId('editor-host'), {
+  const editorHost = byId('editor-host');
+  const editor = bundle.createEditor(editorHost, {
     doc: '',
     kind: 'markdown',
     lineReordering: true,
@@ -24,6 +25,9 @@ export async function mountEditorPage(
     onFormats: (fmt) => fmtBar?.setFormats(fmt),
     onHistory: (state) => fmtBar?.setHistory(state),
   });
+  editorHost.addEventListener('click', (event) => {
+    if (session.snapshot().currentRel) editor.handleTitleClick(event);
+  }, true);
   fmtBar = createFmtBar(byId('fmt-bar'), (kind) => editor.toggleFmt(kind), {
     undo: () => editor.undo(),
     redo: () => editor.redo(),

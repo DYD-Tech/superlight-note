@@ -102,6 +102,7 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
   const more = document.createElement('button');
   more.type = 'button';
   more.className = 'fmt-btn fmt-more';
+  more.tabIndex = -1;
   more.textContent = '⋯';
   more.title = t('moreFormat');
   more.setAttribute('aria-label', t('moreFormat'));
@@ -131,12 +132,11 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
       btn.dataset.fmt = item.kind;
       btn.setAttribute('aria-pressed', 'false');
     }
+    btn.tabIndex = -1;
     btn.title = t(item.labelKey);
     btn.setAttribute('aria-label', t(item.labelKey));
     btn.innerHTML = item.glyph;
-    /* 按下不交给默认行为：否则光标从正文里被抢走，手机上还会把软键盘收掉。
-       抬手的 click 照常执行，改完由 bundle 的 view.focus() 把焦点带回编辑器。 */
-    btn.addEventListener('mousedown', (event) => event.preventDefault());
+    /* 抬手的 click 照常执行；按下时的焦点由整条栏上的 pointerdown/mousedown 拦住。 */
     btn.addEventListener('click', () => {
       if (act) runAction(item.kind);
       else toggle(item.kind);
@@ -156,6 +156,15 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
   }
 
   bar.append(row, more, menu);
+
+  /* 按下时拦住按钮抢焦点（pointerdown + mousedown），编辑器继续拿着焦点，输入法才不会收。
+     只靠 click 后再 focus() 已经晚了。按钮 tabIndex=-1。见安卓踩坑 §136。 */
+  const keepEditorForFmt = (event: MouseEvent | PointerEvent): void => {
+    if ('button' in event && event.button != null && event.button !== 0) return;
+    event.preventDefault();
+  };
+  bar.addEventListener('pointerdown', keepEditorForFmt);
+  bar.addEventListener('mousedown', keepEditorForFmt);
 
   let open = false;
 

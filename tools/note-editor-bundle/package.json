@@ -6,6 +6,7 @@
   "description": "One-shot browser IIFE for Superlight note page (CodeMirror 6 + Lezer Markdown)",
   "scripts": {
     "build": "node build.mjs",
+    "build:session": "node build-session.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

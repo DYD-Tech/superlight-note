@@ -1033,6 +1033,21 @@ summary:focus-visible {
   font-family: var(--sans);
 }
 
+.editor-host .cm-line.cm-md-title {
+  position: relative;
+}
+
+/* Keep the hidden Markdown prefix buffers from wrapping before the title text. */
+.editor-host .cm-line.cm-md-title:not(.cm-md-title-empty) > .cm-widgetBuffer:first-child,
+.editor-host .cm-line.cm-md-title:not(.cm-md-title-empty) > .cm-widgetBuffer:first-child + span + .cm-widgetBuffer {
+  position: absolute;
+}
+
+.editor-host .cm-line.cm-md-title-empty {
+  box-sizing: content-box;
+  min-height: 1.2em;
+}
+
 .editor-host .cm-md-h1 {
   font-size: 1.875em;
   line-height: 1.3;

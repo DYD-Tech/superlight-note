@@ -4,7 +4,8 @@ import { errorText } from './error-text';
 import type { Vault, VaultItem } from './vault';
 import type { EditorHandle } from './editor';
 import type { WelcomePreview } from './welcome-preview';
-import { displayName, nameFromTitle, parentPath, titleFromDoc, validateEntryName } from './note-name';
+import { NoteSaveState } from './note-session-core';
+import { displayName, entryName, nameFromTitle, parentPath, titleFromDoc, validateEntryName } from './note-name';
 
 export const LAST_NOTE_KEY = 'superlight-note.last-note';
 const SAVE_DELAY_MS = 1000;
@@ -40,7 +41,9 @@ export class NotesSession {
   private current: OpenNote | null = null;
   private items: VaultItem[] = [];
   private dirty = false;
-  private saving = false;
+  private readonly saveState = new NoteSaveState();
+  private openRequest = 0;
+  private renaming = false;
   private conflict = false;
   private suppressEditorChange = false;
   private saveTimer: number | undefined;
@@ -116,6 +119,10 @@ export class NotesSession {
     this.backlinkIndex = null;
     this.vault = vault;
     this.preview = null;
+    this.openRequest += 1;
+    this.saveState.reset('');
+    this.dirty = false;
+    this.conflict = false;
     this.items = items;
     this.syncState = 'done';
     this.current = null;
@@ -231,10 +238,35 @@ export class NotesSession {
       if (this.statusKey) this.setStatus('');
       return;
     }
-    this.dirty = true;
-    this.setStatus('unsaved');
+    this.dirty = !!this.saveState.pending || this.saveState.isDirty(this.editor?.getDoc() ?? '');
+    this.setStatus(this.dirty ? 'unsaved' : '');
+    this.scheduleSave();
+  }
+
+  private scheduleSave(): void {
     window.clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => void this.saveNow(), SAVE_DELAY_MS);
+    if (this.dirty && !this.saveState.pending && !this.conflict && !this.renaming) {
+      this.saveTimer = window.setTimeout(() => void this.saveNow(), SAVE_DELAY_MS);
+    }
+  }
+
+  leaveEditorAction(): 'wait' | 'confirm' | 'leave' {
+    if (this.renaming) return 'wait';
+    return this.current && this.editor && !this.preview
+      ? this.saveState.leaveAction(this.editor.getDoc())
+      : 'leave';
+  }
+
+  discardEdits(): boolean {
+    if (!this.editor || this.saveState.pending || this.renaming) return false;
+    window.clearTimeout(this.saveTimer);
+    this.suppressEditorChange = true;
+    this.editor.setDoc(this.saveState.baseline);
+    this.suppressEditorChange = false;
+    this.dirty = false;
+    this.conflict = false;
+    this.setStatus('');
+    return true;
   }
 
   /** 失败点钮看原因、按「重试」再跑一轮。导航壳自己弹窗。 */
@@ -276,6 +308,7 @@ export class NotesSession {
   }
 
   async open(rel: string): Promise<void> {
+    const request = ++this.openRequest;
     if (this.current?.rel === rel) {
       this.navEpoch += 1;
       this.emit();
@@ -286,8 +319,8 @@ export class NotesSession {
       this.emit();
       return;
     }
-    if (!this.vault || !this.editor) return;
-    if (this.dirty) {
+    if (!this.vault || !this.editor || this.renaming) return;
+    if (this.dirty || this.saveState.pending) {
       const saved = await this.saveNow();
       if (!saved) {
         this.setStatus('switchBlocked', 'error');
@@ -298,6 +331,11 @@ export class NotesSession {
     try {
       const text = await this.vault.read(rel);
       const stat = await this.vault.stat(rel);
+      if (request !== this.openRequest) return;
+      if (this.dirty || this.saveState.pending || this.renaming) {
+        this.setStatus('switchBlocked', 'error');
+        return;
+      }
       this.suppressEditorChange = true;
       this.editor.setDoc(text);
       this.suppressEditorChange = false;
@@ -305,6 +343,7 @@ export class NotesSession {
       this.current = { rel, modified: stat.modified ?? null, size: stat.size ?? null };
       this.backlinkIndex?.remember(rel, text);
       this.refreshBacklinks();
+      this.saveState.reset(this.editor.getDoc());
       this.dirty = false;
       this.conflict = false;
       this.statusKey = '';
@@ -316,11 +355,13 @@ export class NotesSession {
       this.navEpoch += 1;
       this.emit();
     } catch (error) {
-      this.setStatus('openFailed', 'error', { error: errorText(error) });
+      if (request === this.openRequest) this.setStatus('openFailed', 'error', { error: errorText(error) });
     }
   }
 
   closeCurrent(): void {
+    this.openRequest += 1;
+    this.saveState.reset('');
     this.current = null;
     this.dirty = false;
     this.conflict = false;
@@ -340,52 +381,76 @@ export class NotesSession {
   }
 
   async saveNow(options: { force?: boolean } = {}): Promise<boolean> {
-    if (!this.vault || !this.editor || !this.current) return false;
-    if (this.saving) return false;
+    if (!this.vault || !this.editor || !this.current || this.renaming) return false;
     if (this.conflict && !options.force) return false;
+    const current = this.current;
+    const rel = current.rel;
+    const attempt = this.saveState.begin(rel, this.editor.getDoc());
+    if (!attempt) return false;
     window.clearTimeout(this.saveTimer);
-    this.saving = true;
-    const rel = this.current.rel;
 
     try {
       if (!options.force) {
         const stat = await this.vault.stat(rel);
+        if (this.saveState.pending !== attempt) return false;
         const modified = stat.modified ?? null;
         const size = stat.size ?? null;
         const changedElsewhere =
-          (modified !== null && this.current.modified !== null && modified !== this.current.modified) ||
-          (size !== null && this.current.size !== null && size !== this.current.size);
+          (modified !== null && current.modified !== null && modified !== current.modified) ||
+          (size !== null && current.size !== null && size !== current.size);
         if (changedElsewhere) {
           this.conflict = true;
-          this.saving = false;
           this.setStatus('conflict', 'error');
           return false;
         }
       }
 
       this.setStatus('saving', 'saving');
-      const text = this.editor.getDoc();
-      const item = await this.vault.write(rel, text);
-      this.backlinkIndex?.remember(rel, text);
-      this.current = { rel, modified: item.modified ?? null, size: item.size ?? null };
-      this.dirty = false;
+      if (this.saveState.pending !== attempt) return false;
+      const item = await this.vault.write(rel, attempt.text);
+      if (this.saveState.pending !== attempt) return false;
+      const renamed = await this.nameNewNote(rel, attempt.text);
+      if (!this.saveState.settle(attempt, true)) return false;
+      const savedRel = renamed?.rel ?? rel;
+      const metadata = renamed?.item ?? item;
+      this.backlinkIndex?.remember(savedRel, attempt.text);
+      this.current = { rel: savedRel, modified: metadata.modified ?? null, size: metadata.size ?? null };
+      if (renamed) {
+        this.updateDocumentTitle();
+        localStorage.setItem(LAST_NOTE_KEY, savedRel);
+        void this.loadItems().then(() => this.emitNav());
+      }
+      this.dirty = this.saveState.isDirty(this.editor.getDoc());
       this.conflict = false;
-      this.setStatus('saved', 'ok');
-      return true;
+      if (this.dirty) {
+        this.setStatus('unsaved');
+        this.scheduleSave();
+      } else {
+        this.setStatus('saved', 'ok');
+      }
+      return !this.dirty;
     } catch (error) {
-      this.setStatus('saveFailed', 'error', { error: errorText(error) });
+      if (this.saveState.pending === attempt) this.setStatus('saveFailed', 'error', { error: errorText(error) });
       return false;
     } finally {
-      this.saving = false;
+      if (this.saveState.settle(attempt, false)) {
+        this.dirty = this.saveState.isDirty(this.editor.getDoc());
+        this.emitDoc();
+      }
     }
   }
 
   async reloadCurrent(): Promise<void> {
     if (!this.vault || !this.editor || !this.current) return;
-    const rel = this.current.rel;
+    if (this.saveState.pending || this.renaming) return;
+    const current = this.current;
+    const rel = current.rel;
+    const before = this.editor.getDoc();
     try {
       const text = await this.vault.read(rel);
       const stat = await this.vault.stat(rel);
+      if (this.current !== current || this.saveState.pending || this.renaming || this.editor.getDoc() !== before) return;
+      window.clearTimeout(this.saveTimer);
       this.suppressEditorChange = true;
       this.editor.setDoc(text);
       this.suppressEditorChange = false;
@@ -394,42 +459,53 @@ export class NotesSession {
       this.refreshBacklinks();
       this.dirty = false;
       this.conflict = false;
+      this.saveState.reset(this.editor.getDoc());
       this.setStatus('reloaded', 'ok');
     } catch (error) {
       this.setStatus('reloadFailed', 'error', { error: errorText(error) });
     }
   }
 
-  /** 通过返回新笔记路径；失败返回要写在对话框里的那句。dir 是相对笔记根的父目录，桌面侧栏默认根。 */
-  async createNote(
-    rawName: string,
-    dir = '',
-  ): Promise<{ ok: true; rel: string } | { ok: false; message: string }> {
+  private async nameNewNote(rel: string, text: string): Promise<Awaited<ReturnType<Vault['rename']>> | null> {
+    const title = nameFromTitle(titleFromDoc(text) ?? '');
+    const previousTitle = titleFromDoc(this.saveState.baseline);
+    if (!this.vault || !title || previousTitle || !/^(?:无标题|Untitled)(?: \(\d+\))?\.md$/i.test(entryName(rel))) return null;
+    for (let number = 1; number <= 100; number += 1) {
+      const suffix = number === 1 ? '' : ` (${number})`;
+      const name = `${title.slice(0, 100 - suffix.length).trimEnd()}${suffix}.md`;
+      if (entryName(rel) === name) return null;
+      try {
+        return await this.vault.rename(rel, name);
+      } catch (error) {
+        if (!errorText(error).includes('item_with_same_name_exists')) return null;
+      }
+    }
+    return null;
+  }
+
+  async createNote(dir = ''): Promise<{ ok: true; rel: string } | { ok: false; message: string }> {
     if (!this.vault) return { ok: false, message: t('signIn') };
-    const message = validateEntryName(rawName, 'note');
-    if (message) return { ok: false, message };
-    const name = rawName.trim().replace(/\.md$/i, '');
-
-    if (this.dirty) {
-      const saved = await this.saveNow();
-      if (!saved) return { ok: false, message: t('unsavedCreate') };
+    if (this.leaveEditorAction() !== 'leave' && !await this.saveNow()) {
+      return { ok: false, message: t('unsavedCreate') };
     }
 
-    const rel = dir ? `${dir}/${name}.md` : `${name}.md`;
-    try {
-      await this.vault.create(rel, `# ${name}\n`);
-    } catch (createError) {
-      const text = errorText(createError);
-      return {
-        ok: false,
-        message: text.includes('item_with_same_name_exists') ? t('noteExists') : t('createFailed', { error: text }),
-      };
+    const baseName = t('untitledNote');
+    for (let number = 1; number <= 100; number += 1) {
+      const name = number === 1 ? baseName : `${baseName} (${number})`;
+      const rel = `${dir ? dir + '/' : ''}${name}.md`;
+      try {
+        await this.vault.create(rel, '# \n');
+      } catch (error) {
+        const text = errorText(error);
+        if (text.includes('item_with_same_name_exists')) continue;
+        return { ok: false, message: t('createFailed', { error: text }) };
+      }
+      await this.loadItems();
+      await this.open(rel);
+      if (this.current?.rel === rel) this.editor?.placeEmptyTitleCaret(true);
+      return { ok: true, rel };
     }
-
-    await this.loadItems();
-    this.emit();
-    await this.open(rel);
-    return { ok: true, rel };
+    return { ok: false, message: t('noteExists') };
   }
 
   async createFolder(rawName: string, dir = ''): Promise<{ ok: true } | { ok: false; message: string }> {
@@ -498,44 +574,67 @@ export class NotesSession {
 
     const touchesCurrent =
       this.current !== null && (this.current.rel === rel || this.current.rel.startsWith(`${rel}/`));
-    if (this.dirty && touchesCurrent) {
+    if (touchesCurrent && (this.dirty || this.saveState.pending)) {
       const saved = await this.saveNow();
       if (!saved) return { ok: false, message: t('unsavedRename') };
     }
 
+    if (this.renaming) return { ok: false, message: t('unsavedRename') };
+    this.renaming = true;
     try {
-      await this.vault.rename(rel, newName);
-    } catch (error) {
-      const text = errorText(error);
-      return {
-        ok: false,
-        message: text.includes('item_with_same_name_exists')
-          ? kind === 'note'
-            ? t('noteExists')
-            : t('folderExists')
-          : t('renameFailed', { error: text }),
-      };
-    }
-
-    if (this.current) {
-      let nextCurrent = this.current.rel;
-      if (this.current.rel === rel) nextCurrent = nextRel;
-      else if (item.isDir && this.current.rel.startsWith(`${rel}/`)) {
-        nextCurrent = `${nextRel}${this.current.rel.slice(rel.length)}`;
+      let renamed: Awaited<ReturnType<Vault['rename']>>;
+      try {
+        renamed = await this.vault.rename(rel, newName);
+      } catch (error) {
+        const text = errorText(error);
+        return {
+          ok: false,
+          message: text.includes('item_with_same_name_exists')
+            ? kind === 'note'
+              ? t('noteExists')
+              : t('folderExists')
+            : t('renameFailed', { error: text }),
+        };
       }
-      if (nextCurrent !== this.current.rel) {
-        this.current = { ...this.current, rel: nextCurrent };
-        this.updateDocumentTitle();
-        localStorage.setItem(LAST_NOTE_KEY, nextCurrent);
-      }
-    }
 
-    await this.loadItems();
-    this.emit();
-    return { ok: true, rel: nextRel };
+      if (this.current) {
+        let nextCurrent = this.current.rel;
+        if (this.current.rel === rel) nextCurrent = nextRel;
+        else if (item.isDir && this.current.rel.startsWith(`${rel}/`)) {
+          nextCurrent = `${nextRel}${this.current.rel.slice(rel.length)}`;
+        }
+        if (nextCurrent !== this.current.rel) {
+          const previous = this.current;
+          const stat = previous.rel === rel ? renamed.item : await this.vault.stat(nextCurrent).catch(() => null);
+          if (this.current === previous) {
+            this.current = { rel: nextCurrent, modified: stat?.modified ?? null, size: stat?.size ?? null };
+            this.updateDocumentTitle();
+            localStorage.setItem(LAST_NOTE_KEY, nextCurrent);
+          }
+        }
+      }
+
+      await this.loadItems();
+      this.emit();
+      return { ok: true, rel: nextRel };
+    } finally {
+      this.renaming = false;
+      this.scheduleSave();
+      this.emitDoc();
+    }
   }
 
-  async applyTitleAsName(): Promise<void> {
+  /**
+   * 格式栏「用标题作为文件名」：打开同一套重命名窗，输入框预填洗过的标题。
+   * 用户点确认才改名，避免误点；未保存时由 rename() 先落盘。
+   */
+  openTitleAsName(
+    openRename: (
+      name: string,
+      kind: 'note' | 'folder',
+      submit: (name: string) => Promise<{ ok: true } | { ok: false; message: string }>,
+    ) => void,
+  ): void {
     if (!this.vault || !this.editor || !this.current) return;
     const title = titleFromDoc(this.editor.getDoc());
     if (title === null) {
@@ -547,45 +646,8 @@ export class NotesSession {
       this.setStatus('badTitleName', 'error');
       return;
     }
-    const dir = this.current.rel.includes('/') ? this.current.rel.slice(0, this.current.rel.lastIndexOf('/') + 1) : '';
-    const rel = `${dir}${name}.md`;
-    if (rel === this.current.rel) {
-      this.setStatus('nameMatches', 'ok');
-      return;
-    }
-    if (this.dirty) {
-      const saved = await this.saveNow();
-      if (!saved) {
-        this.setStatus('saveBeforeRename', 'error');
-        return;
-      }
-    }
-
-    try {
-      const previousRel = this.current.rel;
-      const nextName = `${name}.md`;
-      const renamed = await this.vault.rename(previousRel, nextName);
-      this.current = {
-        rel: renamed.rel,
-        modified: renamed.item.modified ?? null,
-        size: renamed.item.size ?? null,
-      };
-      this.updateDocumentTitle();
-      localStorage.setItem(LAST_NOTE_KEY, renamed.rel);
-      this.items = this.items.map((item) =>
-        item.rel === previousRel ? { ...item, rel: renamed.rel, name: nextName } : item,
-      );
-      await this.loadItems();
-      this.setStatus('renamedTo', 'ok', { name });
-      this.emitNav();
-    } catch (error) {
-      const text = errorText(error);
-      this.setStatus(
-        text.includes('item_with_same_name_exists') ? 'existsName' : 'renameFailed',
-        'error',
-        text.includes('item_with_same_name_exists') ? { name } : { error: text },
-      );
-    }
+    const rel = this.current.rel;
+    openRename(name, 'note', (next) => this.rename(rel, next));
   }
 
   onOpenLink(target: { href: string | null; wiki: string | null }): void {

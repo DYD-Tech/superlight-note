@@ -22,7 +22,13 @@
 
 **现象**：笔记首行不是 `# ` 时正文上方显示浅色「无标题」占位；点它再打字，字跑到了那一行的末尾，标题没起来，占位也还在。先按「让编辑器自己处理这次点击」改 `ignoreEvent()` 返回 false，读数依旧错。
 **原因**：`WidgetType.ignoreEvent()` 默认返回 true，即编辑器忽略控件内的所有事件，点击根本不改变选区；改成 false 后事件归编辑器，但 CodeMirror 把控件 DOM 画进行元素里，控件内的坐标不保证映射回装饰挂的那个文档位置——块级占位实测映射到行尾。也就是说「事件给了编辑器」和「光标落在我要的位置」是两件事。
-**做法**：需要精确选区的控件自己在 `toDOM(view)` 里挂 `mousedown`：`preventDefault()`＋`stopPropagation()`＋`view.dispatch({ selection: { anchor: pos } })`，位置由生成装饰时传进控件构造器（同时进 `eq()`，否则位置变了控件不重建）。打字侧再配 `EditorView.inputHandler` 判定「光标正好在这个位置且内容不符合预期」才接管，别用坐标反推。
+**做法**：块级占位（首行还不是 `# `）自己挂 `pointerdown`／`mousedown`：`preventDefault`＋`stopPropagation`，只 `dispatch` 选区，`ignoreEvent()` 返回 true；不要再叠 `touchend`／`requestAnimationFrame` 连落多次。不要为了「光标看起来在标题里」就点一下只写入 `# `（不换行）。空笔记由 `ensureMarkdownScaffold` 归一成 `# \n`（见下条）；点占位时若还没有标题行，插入的也必须是 `# \n`。**空 `# ` 标题行不要用行内 widget 画「无标题」**——光标进标题位会把 widget 挤开，看起来占位「动一下」；改用行 class + 绝对定位的 CSS `::before`，不占排版宽度。块级占位与下行间距用 `marginBottom` 而不是 `paddingBottom`。第一次打字仍由 `inputHandler` 写入 `# 文字`。
+
+## 空笔记只有一行时，下方向键在右侧画出超大光标
+
+**现象**：空文件或只剩一行空 `# ` 时，按↓，插入点跑到标题行行尾，标题字号（40px）下的光标看起来特别大，像贴在屏幕右侧。点「无标题」和点正文也落在同一行，打字分不清标题和正文。
+**原因**：Markdown 真源只有一行时，CodeMirror 没有第二行可去；↓ 只能停在当前行末。标题行是 `.cm-md-title`，行高约 40px，行末光标就跟着放大。
+**做法**：空笔记（`""` / `"\n"` / 仅 `# `）一律 scaffold 成 `# \n`——空标题一行、空正文一行。`createEditor`／`setDoc` 走 `ensureMarkdownScaffold`；删成空时 `updateListener` 立刻写回 `# \n`（不进撤销栈）。宿主脏基线用 `getDoc()`，不要用灌入前的原始空串。点标题占位落在 `markEnd`，点正文落在第二行。
 
 ## 行内小图右上角的浮层按钮被压成两行
 

@@ -257,7 +257,8 @@ export const propertiesTheme = {
   },
   ".cm-note-properties": {
     boxSizing: "border-box",
-    margin: "0 2px 3px 6px",
+    // 底边距对齐标题位下边距那一档（约 16px），属性和正文才分得开；原先 3px 在触屏上贴得更紧。
+    margin: "0 2px 16px 6px",
     fontFamily: "var(--sans, inherit)",
     fontSize: "14px",
     lineHeight: "1.5",
@@ -295,7 +296,9 @@ export const propertiesTheme = {
   },
   ".cm-note-properties-toggle[aria-expanded=true] .cm-note-property-icon-chevron": { transform: "rotate(90deg)" },
   "@media (pointer: coarse)": {
-    ".cm-note-properties button": { minHeight: "44px", minWidth: "44px" },
+    // 触屏加高点击区即可；不要再把「属性 / 查看 YAML」撑成 44×44 方块，窄屏会挤乱。
+    ".cm-note-properties button": { minHeight: "44px" },
+    ".cm-note-properties button.cm-note-backlink": { minHeight: "32px" },
   },
   "@media (hover: hover)": {
     ".cm-note-properties button:not(.cm-note-properties-apply):hover": {

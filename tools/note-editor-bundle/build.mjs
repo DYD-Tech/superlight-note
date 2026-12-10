@@ -8,7 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const outDir = join(__dirname, "tmp", "note-editor");
 mkdirSync(outDir, { recursive: true });
 
-const outfile = join(outDir, "note-editor.min.js");
+const outfile = join(outDir, "md-editor.min.js");
 await esbuild.build({
   entryPoints: [join(__dirname, "src", "index.js")],
   bundle: true,
@@ -29,12 +29,12 @@ const pkg = JSON.parse(readFileSync(join(__dirname, "package.json"), "utf8"));
 const readme = `# Vendored note editor (CodeMirror 6 + Lezer Markdown)
 
 Built by \`superlight-note/tools/note-editor-bundle\` (\`npm install && npm run build\`).
-Do not edit \`note-editor.min.js\` by hand.
+Do not edit \`md-editor.min.js\` by hand.
 
 | File | Role |
 |------|------|
-| \`note-editor.min.js\` | IIFE → \`window.SuperlightNote\` |
-| \`VERSION\` | Provenance stamp: sha256 of \`note-editor.min.js\` (first 12 hex) |
+| \`md-editor.min.js\` | IIFE → \`window.SuperlightNote\` |
+| \`VERSION\` | Provenance stamp: sha256 of \`md-editor.min.js\` (first 12 hex) |
 
 Pinned deps (see package.json): @codemirror/view ${pkg.dependencies["@codemirror/view"]}, @lezer/markdown ${pkg.dependencies["@lezer/markdown"]}.
 `;

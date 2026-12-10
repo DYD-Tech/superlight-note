@@ -27,6 +27,8 @@ export interface EditorHandle {
   undo(): void;
   redo(): void;
   focus(): void;
+  handleTitleClick(event: MouseEvent): boolean;
+  placeEmptyTitleCaret(focus?: boolean): boolean;
   destroy(): void;
   view?: { requestMeasure(): void; scrollDOM: HTMLElement };
 }
@@ -49,7 +51,7 @@ export function loadEditorBundle(): Promise<EditorBundle> {
   if (!bundlePromise) {
     bundlePromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/note-editor/note-editor.min.js';
+      script.src = '/note-editor/md-editor.min.js';
       script.async = true;
       script.onload = () => {
         if (window.SuperlightNote) resolve(window.SuperlightNote);

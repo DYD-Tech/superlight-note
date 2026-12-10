@@ -43,11 +43,14 @@ async function mount(): Promise<void> {
     if (session.previewing) auth.show();
     else action();
   };
-  await mountEditorPage(session, libraryAction(() => void session.applyTitleAsName()));
   const dialogs = mountDialogs(session);
+  await mountEditorPage(
+    session,
+    libraryAction(() => session.openTitleAsName(dialogs.rename)),
+  );
   const desktop = mountDesktopNav(session, dialogs, libraryAction);
   const mobile = mountMobileNav(session, dialogs, libraryAction);
-  mountLayout(session, desktop, mobile);
+  mountLayout(session, desktop, mobile, dialogs.confirmLeaveEditor);
   const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, auth.show, byId('editor-actions'));
 
   async function openLibrary(puter: Puter, isMock = false): Promise<void> {

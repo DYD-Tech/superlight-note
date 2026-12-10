@@ -15,9 +15,10 @@ export interface Layout {
  * 网页同时挂两套导航壳，按窗宽只用一套。
  * 以后电脑端浏览器只接桌面壳，手机端只接列表壳，不必再走这一层切换。
  */
-export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: MobileNav): Layout {
+export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: MobileNav, confirmLeave: (action: () => void) => void): Layout {
   const query = window.matchMedia(NAV_MOBILE);
   let lastEpoch = session.snapshot().navEpoch;
+  let listRequested = false;
   if (query.matches && session.snapshot().currentRel) mobile.hideList();
 
   const layout: Layout = {
@@ -48,6 +49,7 @@ export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: 
     const snap = session.snapshot();
     if (snap.navEpoch !== lastEpoch) {
       lastEpoch = snap.navEpoch;
+      listRequested = false;
       if (snap.currentRel) mobile.hideList();
       else mobile.showList();
     }
@@ -67,7 +69,18 @@ export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: 
   });
 
   byId('sidebar-expand').addEventListener('click', () => desktop.setCollapsed(false));
-  byId('nav-back').addEventListener('click', () => mobile.showList());
+  function requestList(): void {
+    const action = session.leaveEditorAction();
+    listRequested = action === 'wait';
+    if (action === 'leave') mobile.showList();
+    if (action === 'confirm') confirmLeave(() => mobile.showList());
+  }
+
+  session.subscribe(() => {
+    if (listRequested && query.matches && session.leaveEditorAction() !== 'wait') requestList();
+  }, 'doc');
+
+  byId('nav-back').addEventListener('click', requestList);
 
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
@@ -78,7 +91,7 @@ export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: 
           return;
         }
         if (!mobile.listOpen && session.snapshot().currentRel) {
-          mobile.showList();
+          requestList();
           return;
         }
         return;
