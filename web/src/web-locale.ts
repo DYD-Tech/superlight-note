@@ -1,8 +1,9 @@
-import { getLocale, setLocale, type Locale } from './i18n';
+import { setLocale, type Locale } from './i18n';
 
 const STORAGE_KEY = 'superlight-note.lang';
 
 export function initWebLocale(): void {
+  const requested = new URLSearchParams(location.search).get('lang');
   let stored: string | null = null;
   try {
     stored = localStorage.getItem(STORAGE_KEY);
@@ -10,11 +11,11 @@ export function initWebLocale(): void {
     /* 存储不可用时用浏览器语言。 */
   }
   const browserLocale = (navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
-  setLocale(stored === 'zh' || stored === 'en' ? stored : browserLocale);
+  if (requested === 'zh' || requested === 'en') selectWebLocale(requested);
+  else setLocale(stored === 'zh' || stored === 'en' ? stored : browserLocale);
 }
 
 export function selectWebLocale(next: Locale): void {
-  if (next === getLocale()) return;
   try {
     localStorage.setItem(STORAGE_KEY, next);
   } catch {

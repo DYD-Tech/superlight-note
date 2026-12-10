@@ -86,12 +86,13 @@ async function mount(): Promise<void> {
     }
   });
 
-  if (import.meta.env.DEV && new URLSearchParams(location.search).has('mock')) {
+  const route = new URLSearchParams(location.search);
+  if (import.meta.env.DEV && route.has('mock')) {
     const { installMockPuter } = await import('./mock');
     installMockPuter();
     await openLibrary(await loadPuter(), true);
-  } else {
-    auth.start();
+  } else if (route.get('try') !== '1') {
+    auth.start(route.get('signin') === '1');
   }
   byId('app').hidden = false;
 }

@@ -1,3 +1,12 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-export default defineConfig({});
+const entry = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+export default defineConfig({
+  build: {
+    rolldownOptions: {
+      input: [entry('index.html'), entry('en/index.html'), entry('app/index.html')],
+    },
+  },
+});

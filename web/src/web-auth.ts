@@ -7,7 +7,7 @@ type AuthStatus = 'loginLoading' | 'loginUnavailable' | 'signingIn' | 'signInCan
 
 export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
   show(): void;
-  start(): void;
+  start(openSignIn?: boolean): void;
 } {
   const template = document.createElement('template');
   template.innerHTML = signInHtml;
@@ -35,6 +35,7 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
     if (dialog.open) return;
     paint();
     dialog.showModal();
+    if (!puter && !busy) void prepare();
   }
 
   async function enter(ready: Puter): Promise<void> {
@@ -50,7 +51,7 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
     dialog.close();
   }
 
-  async function prepare(): Promise<void> {
+  async function prepare(openSignIn = false): Promise<void> {
     if (busy) return;
     busy = true;
     message = 'loginLoading';
@@ -59,9 +60,11 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
       puter = await loadPuter();
       message = null;
       if (puter.auth.isSignedIn()) await enter(puter);
+      else if (openSignIn) show();
     } catch {
       puter = null;
       message = 'loginUnavailable';
+      if (openSignIn) show();
     } finally {
       busy = false;
       paint();
@@ -95,5 +98,5 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
     else void prepare();
   });
   onLocaleChange(paint);
-  return { show, start: () => void prepare() };
+  return { show, start: (openSignIn) => void prepare(openSignIn) };
 }
