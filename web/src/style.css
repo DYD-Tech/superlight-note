@@ -980,7 +980,7 @@ summary:focus-visible {
 }
 
 .editor-host .cm-content {
-  /* 左右与正文同一列宽；顶部只留标题的 48px 顶距（标题本身是文档第一行，不再单独留带），
+  /* 左右与正文同一列宽；顶部使用统一的标题顶距（标题本身是文档第一行，不再单独留带），
      底部按 R:611-613 的 calc(max(10vh, 120px))。 */
   padding: var(--title-top) var(--side-pad) calc(max(10vh, 120px));
   font-family: inherit !important;
@@ -988,13 +988,17 @@ summary:focus-visible {
   caret-color: var(--accent);
 }
 
-/* 窗口收窄时也给鼠标手柄留出一列；触屏的正文内缩保持不变。 */
-.editor-host .cm-reorder-enabled[data-reorder-mouse] .cm-content {
+/* 触屏在手柄一侧多留 4px。 */
+.editor-host .cm-reorder-enabled[data-reorder-touch] .cm-content {
+  padding-inline: max(30px, var(--side-pad)) max(26px, var(--side-pad));
+}
+
+.editor-host .cm-reorder-enabled[data-reorder-mouse]:not([data-reorder-touch]) .cm-content {
   padding-left: max(30px, var(--side-pad));
 }
 
 @media (any-hover: hover) and (any-pointer: fine) {
-  .editor-host .cm-reorder-enabled .cm-content {
+  .editor-host .cm-reorder-enabled:not([data-reorder-touch]) .cm-content {
     padding-left: max(30px, var(--side-pad));
   }
 }
@@ -1548,6 +1552,7 @@ button {
 
 /* 电脑侧栏整棵藏掉，改用 nav-mobile 的全屏列表。格式栏仍由下面的规则搬到屏幕底部。 */
 @media (max-width: 800px) {
+  .doc-body { --title-top: 32px; }
   .nav-desktop {
     display: none !important;
   }

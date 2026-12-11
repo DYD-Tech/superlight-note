@@ -1,6 +1,6 @@
 # 样式对齐 Notion
 
-本文是网页版（`web/`）与共享编辑器（`tools/note-editor-bundle/`）对齐 Notion 外观的对照台账：逐项列出 Notion 的值、我们站上的现值、以及判定。改样式前先在这里登记，避免凭印象改。
+本文是网页版（`web/`）与共享编辑器（`superlight-markdown-editor/`）对齐 Notion 外观的对照台账：逐项列出 Notion 的值、我们站上的现值、以及判定。改样式前先在这里登记，避免凭印象改。
 
 ## 依据
 
@@ -10,7 +10,7 @@
 - **I** = `agent-workspace/superlight-notion/src/index.css`——色板 token、外壳尺寸、侧栏与顶栏的权威（参考仓，`DYD-Tech/superlight-notion`）。
 - **N** = 2026-12-07 直接取自 Notion 自己（第一方）：headless Chrome 打开公开页 `https://nepton-x-o.notion.site/...`，读 `getComputedStyle` 拿到 Notion 挂的 757 个 `--c-*` 设计 token，浅色落 `agent-workspace/tokens-notion1.json`、深色落 `tokens-notion1-dark.json`（同页还留了计算后的正文色 `rgb(44,44,43)`、页标题 `40px/700` 作为对照）；选中底色另取 `https://www.notion.so/_assets/main-7bc0bfd60a0cfd7e.css` 的 `::selection{background:#2383e224}`。颜色冲突时以 N 为准——R/I 冻结在 2021–2023 年的 Notion，N 是现在的 Notion；排版仍以 R/I 为准。
 - **S** = `web/src/style.css`（本站外壳与编辑器标记样式）。
-- **B** = `tools/note-editor-bundle/src/index.js` 里 `EditorView.theme` 那段（:1020 起）——表格、图片、任务框的样式。
+- **B** = `superlight-markdown-editor/src/index.js` 里 `EditorView.theme` 那段（:1020 起）——表格、图片、任务框的样式。
 
 判定分三类：**偏差**（Notion 有对应项，数值不同）、**缺失**（Notion 有，我们完全没有）、**自创**（我们写了但权威里没有）。两份旧权威互相冲突时以 R 为准，采用哪一份写在该条目的注释里；颜色项另有 N 时以 N 为准。
 
@@ -44,7 +44,7 @@
 | 侧栏头部 | `.sidebar-head{padding:10px 8px 4px}` | 曾按参考仓用 `10px 8px 4px`（高 38px）。2026-12-07 用户要求侧栏顶栏与正文顶栏同高、那一行对齐，改为与 `.doc-head` 同取 `--topbar-height`（当时 45px），左右内缩也相同（左 16px／右 12px）；2026-12-08 该变量全局改 50px（与安卓笔记顶栏 `note.html #toolbar` 同高），复测四种状态两栏高都 50、中心线都 25px（`agent-workspace/topbar-probe.mjs`，产物 `style-audit/topbar.json`） | I:91-96 ／ S:182-190 |
 | 正文左右内缩 | `padding:0 calc(min(16px, 8vw))`，内容列宽 720 | 内缩算法照抄：`--side-pad: calc(max(0px,(100% - 900px)/2) + min(16px,8vw))`，窄屏 `min(16px,8vw)` 自己收到 16px。**列宽有意偏离 720→900px**（用户 2026-12-07 要求加宽，兼顾行宽与两侧留白；1280 窗宽下两侧空白从各 176px 收到各 86px，900px 是上限、更宽的屏不继续拉） | R:735-741、R:52 ／ S:488-495、S:589 |
 | 页底留白 | `padding-bottom:calc(max(10vh, 120px))` | 照搬，写在 `.cm-content` 的下内缩上 | R:611-613 ／ S:588-589 |
-| 页标题 | `2.5em`（16px 基准＝40px）、`line-height:1.2`、`margin-bottom:20px`、无封面页顶距 `margin-top:48px`；字重旧权威冲突（rnx 600、参考仓 700），今日 notion.site 实测 `40px/700`；空页标题与正文是两个可点位置 | 2026-12-07 起标题是文档第一行的 `# `（不再是浮在正文上方的独立元素），数值由编辑器 bundle 的 `.cm-line.cm-md-title` 给：40px、`line-height 1.2`、字重 700、下内边距 20px、上 0；画布顶部留 `--title-top:48px`。字重取 700 的依据不变（本机 headless Chrome 在今日 notion.site 上读到页标题 `font-weight 700`；此前按 R:481 取 600 是在 2021–2023 的 rnx 渲染页上量的，那页已不代表现在的 Notion）；自创的 `letter-spacing:-.02em` 已删。左边缘不再单独补 6px——标题就是正文的一行，天然跟着 CodeMirror 每行那 6px 左内缩。首行没写 `# ` 时显示浅色「无标题」占位（`--dim`，不进文档）。**空笔记**由 `ensureMarkdownScaffold` 写成 `# \n`，标题行与正文行分开，对标 Notion 空页 | R:478-484、R:615-617、I:884 ／ N ／ S:529-531、`tools/note-editor-bundle/src/index.js` `ensureMarkdownScaffold` / 标题装饰 |
+| 页标题 | `2.5em`（16px 基准＝40px）、`line-height:1.2`、`margin-bottom:20px`、无封面页顶距 `margin-top:48px`；字重旧权威冲突（rnx 600、参考仓 700），今日 notion.site 实测 `40px/700`；空页标题与正文是两个可点位置 | 2026-12-07 起标题是文档第一行的 `# `（不再是浮在正文上方的独立元素），数值由编辑器 bundle 的 `.cm-line.cm-md-title` 给：40px、`line-height 1.2`、字重 700、下内边距 20px、上 0；画布顶部留 `--title-top:48px`。字重取 700 的依据不变（本机 headless Chrome 在今日 notion.site 上读到页标题 `font-weight 700`；此前按 R:481 取 600 是在 2021–2023 的 rnx 渲染页上量的，那页已不代表现在的 Notion）；自创的 `letter-spacing:-.02em` 已删。左边缘不再单独补 6px——标题就是正文的一行，天然跟着 CodeMirror 每行那 6px 左内缩。首行没写 `# ` 时显示浅色「无标题」占位（`--dim`，不进文档）。**空笔记**由 `ensureMarkdownScaffold` 写成 `# \n`，标题行与正文行分开，对标 Notion 空页 | R:478-484、R:615-617、I:884 ／ N ／ S:529-531、`superlight-markdown-editor/src/index.js` `ensureMarkdownScaffold` / 标题装饰 |
 | 正文字体 | rnx `--notion-font`：`ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol"`（R:2-5；今日 notion.site 公开页同一串）。不点名 Segoe UI Variable Display | `--sans` 前头加 `Note CJK`（只覆盖汉字，见下条自创），后面原样抄 `--notion-font`。编辑器 `.cm-editor` / `.cm-scroller` / 标题行都走这套，bundle 不再写 Segoe + 微软雅黑 | R:2-5 ／ N ／ S:14-81、S:1051-1134、B:`.cm-editor` |
 | 暗色触发 | `:root.dark` ＋ `.dark-mode` 两套类，由脚本 `matchMedia` 初始化，侧栏有深浅切换按钮 | **未改**，仍是 `@media (prefers-color-scheme)`：应用内切换要的是设置项与开关，属功能不是样式，挪到表四 | I:32-53、R:94-137 ／ S:61-95 |
 
@@ -73,7 +73,7 @@
 - 格式栏（S:`.fmt-*`，2026-12-07）：**自创件、保留**。R（rnx 8.0.8 `styles.css`）与 I（参考仓 `index.css`）里 `toolbar|fmt` 搜不到任何规则，今日 notion.site 的公开页也量不到格式栏——真 Notion 的这类动作在斜杠菜单和选区浮层里，不是一条常驻栏，所以对不上的不是数值而是这件东西本身。站内能抄的只有浮层语言：底 `--card`、1px `--line`、圆角 6px、`--card-shadow`/`--float-shadow`、悬停 `--hover`、点亮态 `--chip`（不用动作蓝，顶栏同时响两三枚太吵）。尺寸与位置抄自己家：宽屏沿用顶栏按钮那一档（26px，触摸档 32px），窄屏 44px 一条贴屏幕底部、`--fmt-h:52px`、排不下收进「更多」，这几条与安卓端 `note.html` 同值（用户 2026-12-07 指定「手机版按安卓端的做法」）。详见 `web/README.md`「格式栏」。栏尾的撤销/重做与改名（2026-12-08）同属自创件：与格式按钮混成一排、同一套收纳（窄屏放不下一起进「更多」），栈空置灰；Notion 的这几项动作在它自己的浮层与标题菜单里，没有常驻位置可对，也不去对。
 - 格式栏图标（含「更多」及其中的按钮）用 `--ink-strong`，比副文色 `--muted` 更容易辨认。选中态仍用 `--chip` 托底，禁用的撤销和重做仍置灰。
 - 文首 YAML（B:`front-matter.js`）：参照 Notion 官方[页面属性布局](https://www.notion.com/help/layouts)的截图，展开后左侧是灰色字段名和类型图标，右侧是属性值，列表值用短圆角标签，整组不加背景或边框。灰标签取 N 的 `--c-graBacSec`（浅 `#f0efed`／深 `#383836`），字体沿用正文的 `--sans`。标签和反向链接保留 6px 横向内边距，左侧内边距放入列间空白，所以值的文字起点一致，换行也对齐。默认折叠是本产品的取舍，标题下只留「属性」和箭头。展开时，同行右侧显示「查看 YAML」；编辑原文时换成「取消」和浅灰底的「应用」。这一行鼠标档 30px，触摸档 44px。
-- 正文拖动排序（`tools/note-editor-bundle/src/line-reorder.js`）：Notion 的[编辑帮助](https://www.notion.com/help/writing-and-editing-basics)说明了左侧六点手柄和蓝色落点线，[块排序演示](https://www.notion.com/help/columns-headings-and-dividers)可看到拖动时随鼠标移动的内容。本站手柄取 18 × 22px、两列三点和 4px 圆角。所有手柄固定在正文左侧同一列，与正文块边缘留 10px（到普通正文文字约 16px）；这里使用本站的间距，不是 Notion 的 CSS 实测值。鼠标编辑时左侧至少留 30px，纯触屏保留原正文内缩。灰点、悬停底和按下底用 `--dim`、`--hover` 和 13% `--text`；原块以浅蓝提示，浮动预览是同宽淡化的原文行（约 38% 透明度，无白底、边框和阴影），落点线为 2px `--accent`。竖直方向仍按首行文字、列表符号、表格或代码首行、图片上沿、分割线分别定位。
+- 正文拖动排序（`superlight-markdown-editor/src/line-reorder.js`）：Notion 的[编辑帮助](https://www.notion.com/help/writing-and-editing-basics)说明了左侧六点手柄和蓝色落点线，[块排序演示](https://www.notion.com/help/columns-headings-and-dividers)可看到拖动时随鼠标移动的内容。本站手柄取 18 × 22px、两列三点和 4px 圆角。所有手柄固定在正文左侧同一列，与正文块边缘留 10px（到普通正文文字约 16px）；这里使用本站的间距，不是 Notion 的 CSS 实测值。鼠标编辑时左侧至少留 30px，纯触屏保留原正文内缩。灰点、悬停底和按下底用 `--dim`、`--hover` 和 13% `--text`；原块以浅蓝提示，浮动预览是同宽淡化的原文行（约 38% 透明度，无白底、边框和阴影），落点线为 2px `--accent`。竖直方向仍按首行文字、列表符号、表格或代码首行、图片上沿、分割线分别定位。
 - 「用标题作为文件名」那枚图标（S:`.fmt-btn[data-act="rename"]`）是自绘的描边文字框，框内有 `abc`，右侧是 I 形文字光标。它和撤销/重做一样是栏尾一次性动作：鼠标端按钮 26px、触摸档 32px、窄屏 44px，随格式栏一起收纳进「更多」。图标至少 18px 以便看清字母，窄屏仍用工具栏的 22px。详见 `web/README.md`「用标题作为文件名」。
 - 列表符号与文字之间 `margin-right:8px`（S:677-681）：**保留**。rnx 的符号是行内文本带一个空格，没有这条规则；取 8px 是因为任务框右距就是 8px（R:2209-2211），两档对齐。
 - 任务方框 `border-radius:3px`（S:778）：**保留**。R:1818-1843 的方框没写圆角，16px 直角框在深色下刺眼。

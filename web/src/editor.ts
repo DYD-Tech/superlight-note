@@ -7,6 +7,7 @@ export interface EditorOptions {
   doc?: string;
   kind?: 'markdown' | 'plain';
   lineReordering?: boolean;
+  showLineNumbers?: boolean;
   onChange?(text: string): void;
   /** 点了链接或 wiki 时调用。href 与 wiki 恰有一个有值；from 是这段链接在文档里的起点。 */
   onOpenLink?(target: { href: string | null; wiki: string | null; from: number }): void;
@@ -23,6 +24,7 @@ export interface EditorHandle {
   setBacklinks(items: Backlink[], open: (path: string) => void): void;
   /** 在选区上切换一种格式（加粗、标题、列表…）；kind 见 bundle 的 toggleFormat。 */
   toggleFmt(kind: string): void;
+  setLineNumbers(on: boolean): void;
   /** 退一步/进一步；栈空了是空操作。 */
   undo(): void;
   redo(): void;

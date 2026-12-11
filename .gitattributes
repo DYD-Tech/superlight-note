@@ -1,0 +1,2 @@
+# Preserve generated bundle bytes and template literal whitespace.
+/web/public/note-editor/md-editor.min.js text eol=lf -whitespace

@@ -35,8 +35,8 @@
 
 ## 与浏览器仓的关系
 
-- 笔记编辑器 bundle、笔记页 HTML/CSS/JS、数据格式是共享资产，先在 C#、Rust、Android 三仓同步；本仓成为主线后，三仓跟随本仓，不留单边改动。
-- 笔记编辑器的打包工具在本仓 `tools/note-editor-bundle/`，只负责打包，不承载应用本体。产物写到工具 `tmp/note-editor/`，再复制到 C#、Rust、Android 三仓的 `Assets/note-editor`，三份逐字节相同；浏览器仓不再运行 Node。
+- 笔记页 HTML/CSS/JS 和数据格式是共享资产，C#、Rust、Android 三仓跟随本仓的笔记应用实现。
+- 编辑器源码由独立的 `superlight-markdown-editor` 库维护。本仓和浏览器仓分发该库的产物。本仓的 `tools/note-session-bundle/` 只负责打包笔记会话。
 
 ## 目录约定
 

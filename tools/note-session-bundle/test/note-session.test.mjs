@@ -127,7 +127,7 @@ test('a new note focuses its empty title and adopts the first saved title once',
   }, () => []);
   const created = await session.createNote();
   assert.ok(created.ok);
-  assert.equal(draft, '# \n');
+  assert.equal(draft, '');
   assert.equal(focused, true);
 
   draft = '# Title\nBody';

@@ -494,7 +494,7 @@ export class NotesSession {
       const name = number === 1 ? baseName : `${baseName} (${number})`;
       const rel = `${dir ? dir + '/' : ''}${name}.md`;
       try {
-        await this.vault.create(rel, '# \n');
+        await this.vault.create(rel, '');
       } catch (error) {
         const text = errorText(error);
         if (text.includes('item_with_same_name_exists')) continue;

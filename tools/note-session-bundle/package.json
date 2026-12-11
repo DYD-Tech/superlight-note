@@ -1,0 +1,13 @@
+{
+  "name": "superlight-note-session-bundle",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:session": "node build-session.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.1"
+  }
+}

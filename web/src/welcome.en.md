@@ -21,7 +21,7 @@ Superlight Note is a Markdown notebook. Jot down an idea, sort your notes into f
 - [ ] Give an idea a heading
 - [x] Open this example note
 
-Hover over a task and drag the six-dot handle on its left to change the order.
+Hover over a task or tap it on a touchscreen, then drag the six-dot handle on the left to reorder it.
 
 ## Headings
 

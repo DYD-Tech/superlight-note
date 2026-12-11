@@ -1,11 +1,4 @@
-# Vendored note editor (CodeMirror 6 + Lezer Markdown)
+# 编辑器产物
 
-Built by `superlight-note/tools/note-editor-bundle` (`npm install && npm run build`).
-Do not edit `md-editor.min.js` by hand.
-
-| File | Role |
-|------|------|
-| `md-editor.min.js` | IIFE → `window.SuperlightNote` |
-| `VERSION` | Provenance stamp: sha256 of `md-editor.min.js` (first 12 hex) |
-
-Pinned deps (see package.json): @codemirror/view ^6.36.4, @lezer/markdown ^1.4.2.
+来源：[superlight-markdown-editor](https://github.com/DYD-Tech/superlight-markdown-editor) 的 `dist/`。
+`VERSION` 记录 `md-editor.min.js` 的 SHA-256 前 12 位。更新时从同一次构建复制这两个文件。

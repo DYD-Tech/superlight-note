@@ -70,7 +70,7 @@
 | --- | --- | --- |
 | 构建 | Vite + TypeScript | 静态产物直接给 Workers 静态资源；类型约束路径、存储和消息协议 |
 | UI | 原生 DOM，不引框架 | 单屏应用（侧栏 + 编辑区，后续可加 AI 面板），现有笔记页就是原生实现，样式和交互可直接搬；代价是手写 DOM |
-| 编辑 | 复用 `tools/note-editor-bundle` 产物 | bundle 导出 `createEditor`、`wikiTargets`、`toggleNthTask` 等；即时渲染与行拖动走 CodeMirror / `@lezer/markdown`，**不再带 markdown-it**。本网页只调 `createEditor`（2026-12-07 起预览栏删除）。需要 Markdown→HTML（如助手气泡）须另挂小渲染器，不要再塞回笔记 bundle |
+| 编辑 | 复用 `superlight-markdown-editor` 产物 | bundle 导出 `createEditor`、`wikiTargets`、`toggleNthTask` 等；即时渲染与行拖动走 CodeMirror / `@lezer/markdown`，**不再带 markdown-it**。本网页只调 `createEditor`（2026-12-07 起预览栏删除）。需要 Markdown→HTML（如助手气泡）须另挂小渲染器，不要再塞回笔记 bundle |
 | 存储 | `puter.fs` + `puter.kv` | 文件是正文真相，KV 只放设置 |
 | 部署 | Cloudflare Workers（静态资源） | 纯静态；无 Worker 脚本、无环境变量 |
 
@@ -252,13 +252,9 @@ web/
     └── vite-env.d.ts
 ```
 
-`public/note-editor/` 的文件来自 `tools/note-editor-bundle/tmp/note-editor/`，三件（`note-editor.min.js`、`VERSION`、`README.md`）原样复制：
+`public/note-editor/` 的脚本和版本文件来自 [superlight-markdown-editor](https://github.com/DYD-Tech/superlight-markdown-editor)。在库仓运行 `npm ci && npm run build`，把同一次构建的 `dist/md-editor.min.js` 和 `dist/VERSION` 原样复制到本目录。
 
-```bash
-cp tools/note-editor-bundle/tmp/note-editor/{note-editor.min.js,VERSION,README.md} web/public/note-editor/
-```
-
-Cloudflare 构建只跑 `npm ci && npm run build`，不跑 bundle 打包；更新编辑器后必须重新复制并提交这三个文件。改编辑器要同时改 bundle 源码与三处浏览器仓的副本，最终以本仓 `tools/note-editor-bundle` 为准。
+Cloudflare 通过 `npm ci && npm run build` 构建本应用，直接分发这里的编辑器文件。编辑器源码和构建规则由库仓维护。
 
 ### 开发用 mock 存储
 
@@ -409,7 +405,7 @@ Cloudflare 构建只跑 `npm ci && npm run build`，不跑 bundle 打包；更�
 
 ## 源码模式表格排版（2026-12-06）
 
-用户要求「把表格也渲染成最终样式，而不是源码」。改动全在共享 bundle（`tools/note-editor-bundle/src/index.js` 的 `addTableDecorations`），宿主页不用加 CSS。
+用户要求「把表格也渲染成最终样式，而不是源码」。改动全在共享 bundle（`superlight-markdown-editor/src/index.js` 的 `addTableDecorations`），宿主页不用加 CSS。
 
 做法：
 
@@ -441,7 +437,7 @@ Cloudflare 构建只跑 `npm ci && npm run build`，不跑 bundle 打包；更�
 
 **markdown-it 已从笔记 bundle 去掉（2026-12-08）**：行拖动分组与 `wikiTargets` 改用已有的 `@lezer/markdown`；`renderMarkdown` 导出删除。线上网页本就不调它。安卓/电脑旧 `note.html` 若仍有独立预览页，接新款编辑器时一并去掉即可。助手气泡若还要 HTML，另挂渲染器，不要再打进笔记包。
 
-**图片（bundle 侧，`tools/note-editor-bundle/src/index.js` 的 `ImageWidget` 与 `imageTarget`）**：
+**图片（bundle 侧，`superlight-markdown-editor/src/index.js` 的 `ImageWidget` 与 `imageTarget`）**：
 
 - 非光标行把 `![alt](url)` 整段换成真图；单独占一行的当块级图，句子里的按行内基线排。尺寸见下面「图片尺寸改成 Notion 那一档」。
 - 点这张图 = 选中这张图，右上角亮出「编辑」；点「编辑」才把手感送进这一行，按既有约定塌回源码改地址。见下面「点图先亮按钮」。
@@ -555,7 +551,7 @@ Cloudflare 构建只跑 `npm ci && npm run build`，不跑 bundle 打包；更�
 | 键盘 | 无（桌面） | viewport `interactive-widget=resizes-content` + `transform:translateY(calc(-1*var(--kb)))` 兜底 |
 | 点亮当前格式 | `updateFmtButtons` 加 `.sel`，heading 按钮文字改成 `H`+级别 | 同一套 |
 
-两端调的是**同一个** `toggleFmt`／`getFormats`：格式引擎早就在本仓 bundle 源码里（`tools/note-editor-bundle/src/index.js:1546-1564` 暴露 `getFormats`/`toggleFmt`/`setOnFormats`，`detectFormats` 在 :1618，`toggleWrap`/`toggleLink`/`toggleLineStyle` 在 :1690/:1722/:1772），工具栏的标记只存在于宿主页面（bundle 里 `<button` 出现 0 次）。所以「统一最优」不是重写引擎，而是：**按钮清单一份、DOM 一份、位置交给 CSS，收纳和键盘沿用安卓那套**。
+两端调的是**同一个** `toggleFmt`／`getFormats`：格式引擎早就在编辑器库源码里（`superlight-markdown-editor/src/index.js:1546-1564` 暴露 `getFormats`/`toggleFmt`/`setOnFormats`，`detectFormats` 在 :1618，`toggleWrap`/`toggleLink`/`toggleLineStyle` 在 :1690/:1722/:1772），工具栏的标记只存在于宿主页面（bundle 里 `<button` 出现 0 次）。所以「统一最优」不是重写引擎，而是：**按钮清单一份、DOM 一份、位置交给 CSS，收纳和键盘沿用安卓那套**。
 
 **这一版怎么落的**
 

@@ -4,12 +4,12 @@
 
 ## 现状
 
-打包工具已迁入 [`tools/note-editor-bundle/`](tools/note-editor-bundle/README.md)。网页版笔记应用的设计见 [`web/README.md`](web/README.md)，代码尚未开始。
+编辑器由 [superlight-markdown-editor](https://github.com/DYD-Tech/superlight-markdown-editor) 提供。极轻笔记是它的应用示例，负责笔记列表、会话和存储。网页版设计与接入见 [`web/README.md`](web/README.md)。
 
 ## 目录
 
 - `.agent-rules/`、`.agents/skills/`：项目规则与技能，来源见 `agent-rules-and-skills.lock.json`。
 - `web/`：网页版笔记应用，计划部署到 Cloudflare Workers 静态资源；设计见其 README。
-- `tools/`：长期维护的工具。`note-editor-bundle/` 生成笔记编辑器单文件产物，写到工具自己的 `tmp/`，再复制到三个浏览器仓。
+- `tools/`：长期维护的工具。[`note-session-bundle/`](tools/note-session-bundle/README.md) 生成 Android 使用的笔记会话产物。
 - `agent-workspace/`：agent 临时工作区，不进 Git。
 - `doc/`：长期文档，入口见 [`doc/README.md`](doc/README.md)。

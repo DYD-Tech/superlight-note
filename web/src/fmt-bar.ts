@@ -3,7 +3,7 @@ import { t, type I18nKey } from './i18n';
 /* 格式栏：桌面排在正文顶栏里，窄屏整条落到屏幕底部（位置由 style.css 决定，这里只有一套按钮）。
  *
  * 格式按钮不改文本：一律调编辑器的 toggleFmt，加粗／斜体／标题／引用那套包裹与行前缀逻辑
- * 在 bundle 里（tools/note-editor-bundle/src/index.js 的 toggleFormat），桌面与手机共用，
+ * 在 bundle 里（superlight-markdown-editor/src/index.js 的 toggleFormat），桌面与手机共用，
  * 宿主只负责排布、激活态、溢出收纳和软键盘弹起时的位置。
  *
  * 栏尾三枚一次性动作——撤销、重做、用标题作为文件名——和格式按钮同一套排布与收纳：
@@ -55,6 +55,7 @@ const ITEMS: FmtItem[] = [
   { kind: 'quote', labelKey: 'fmtQuote', glyph: ICON_QUOTE },
   { kind: 'list', labelKey: 'fmtList', glyph: ICON_LIST },
   { kind: 'task', labelKey: 'fmtTask', glyph: ICON_TASK },
+  { kind: 'lineNumbers', labelKey: 'fmtLineNumbers', glyph: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 2-1v5m-2 0h4m-4 4a2 2 0 0 1 4 0c0 2-4 2.5-4 5h4m4-12h8m-8 5h8m-8 5h8"/></svg>' },
 ];
 
 /* 栏尾三枚一次性动作（不点亮、不切状态）：撤销、重做、用标题作为文件名。 */
