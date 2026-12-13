@@ -1,5 +1,6 @@
 import { byId } from './dom';
-import { collatorLocale, t } from './i18n';
+import { t } from './i18n';
+import { compareNoteNames } from './note-sort';
 import { displayName } from './note-name';
 import type { Dialogs } from './dialogs';
 import { checkBox, paintSyncButton, type LibraryAction } from './nav-shared';
@@ -183,7 +184,7 @@ export function mountDesktopNav(
     if (query) {
       const hits = files
         .filter((file) => displayName(file.name).toLowerCase().includes(query))
-        .sort((a, b) => a.name.localeCompare(b.name, collatorLocale()));
+        .sort((a, b) => compareNoteNames(displayName(a.name), displayName(b.name), a.rel, b.rel));
       if (hits.length === 0) {
         showTreeMessage(t('noMatches'));
         return;
@@ -551,7 +552,7 @@ function buildTree(items: VaultItem[]): TreeNode[] {
   const sortAll = (list: TreeNode[]) => {
     list.sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      return a.name.localeCompare(b.name, collatorLocale());
+      return compareNoteNames(a.name, b.name, a.rel, b.rel);
     });
     for (const node of list) sortAll(node.children);
   };

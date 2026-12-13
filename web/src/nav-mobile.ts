@@ -1,5 +1,6 @@
 import { byId } from './dom';
-import { collatorLocale, t } from './i18n';
+import { t } from './i18n';
+import { compareNoteNames } from './note-sort';
 import { displayName, entryName, parentPath } from './note-name';
 import type { Dialogs } from './dialogs';
 import { checkBox, paintSyncButton, type LibraryAction } from './nav-shared';
@@ -266,7 +267,7 @@ export function mountMobileNav(
           if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
           const an = a.isDir ? a.name : displayName(a.name);
           const bn = b.isDir ? b.name : displayName(b.name);
-          return an.localeCompare(bn, collatorLocale());
+          return compareNoteNames(an, bn, a.rel, b.rel);
         });
       const folders = hits.filter((item) => item.isDir);
       const files = hits.filter((item) => !item.isDir);
@@ -281,10 +282,10 @@ export function mountMobileNav(
 
     const folders = items
       .filter((item) => item.isDir && parentPath(item.rel) === cwd)
-      .sort((a, b) => a.name.localeCompare(b.name, collatorLocale()));
+      .sort((a, b) => compareNoteNames(a.name, b.name, a.rel, b.rel));
     const files = items
       .filter((item) => !item.isDir && /\.md$/i.test(item.name) && parentPath(item.rel) === cwd)
-      .sort((a, b) => a.name.localeCompare(b.name, collatorLocale()));
+      .sort((a, b) => compareNoteNames(displayName(a.name), displayName(b.name), a.rel, b.rel));
 
     if (folders.length === 0 && files.length === 0) {
       body.append(emptyLine(cwd ? t('emptyFolderCaption') : t('emptyMobile')));
