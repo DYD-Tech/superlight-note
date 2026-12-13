@@ -957,18 +957,16 @@ summary:focus-visible {
   padding-bottom: 3px;
 }
 
-/* 空行按 .notion-blank 的 min-height 1rem（R:793-799）原本约 22px；用户定压到 12px：
-   页面节奏接近 Notion，空行又还点得进去。行高 12px 且不叠 .cm-line 那上下 3px，
-   两段正文的文字间距＝3px＋12px＋3px＝18px。行高收而不删字号——字号 0 会把光标矩形压成 0 高。 */
+
+/* 分割线按 .notion-hr：1px 下边线 + 上下 6px 外边距（R:764-769），线色用 --bg-color-0（I:885 深色改 --divider）。
+   那三个字符排不上 Notion 的版式，但删掉就没法改了，所以非活动行把字透明、只留线；
+   光标回到这一行时字浮现，跟标题、引用的处理一致。 */
 .editor-host .cm-md-blank {
   line-height: 12px;
   padding-top: 0;
   padding-bottom: 0;
 }
 
-/* 分割线按 .notion-hr：1px 下边线 + 上下 6px 外边距（R:764-769），线色用 --bg-color-0（I:885 深色改 --divider）。
-   那三个字符排不上 Notion 的版式，但删掉就没法改了，所以非活动行把字透明、只留线；
-   光标回到这一行时字浮现，跟标题、引用的处理一致。 */
 .editor-host .cm-md-hr {
   color: transparent;
   padding-top: 6px;
