@@ -195,7 +195,8 @@ async function run(authorize: boolean) {
     }
   } catch (e) {
     if (control.signal.aborted) return;
-    const code = (e as { code?: string })?.code ?? (e as Error)?.message;
+    const failure = e as { code?: string; error?: string; message?: string };
+    const code = typeof e === 'string' ? e : failure?.error ?? failure?.code ?? failure?.message;
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
     status.textContent =
       code === 'choose'
@@ -208,7 +209,9 @@ async function run(authorize: boolean) {
               ? t('超过本次预览上限，未生成结果。', 'Preview limit exceeded. No report generated.')
               : code === 'auth_window_closed'
                 ? t('已取消登录', 'Sign-in cancelled')
-                : t(
+                : code === 'popup_blocked'
+                  ? t('请允许弹出登录窗口后重试。', 'Allow the sign-in popup and try again.')
+                  : t(
                     '未能完整读取，请检查网络和授权后重试。',
                     'Could not complete the scan. Check your connection and access, then retry.',
                   );

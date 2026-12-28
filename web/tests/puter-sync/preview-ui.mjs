@@ -7,13 +7,17 @@ export async function verify() {
     }
     throw Error(document.body.innerText);
   };
-  let signed = false,
+  let cancelled = false, signed = false,
     slow = false;
   window.puter = {
     appID: 'app-8c6d7fc1-3451-45c0-ad35-09ca972a6dba',
     auth: {
       isSignedIn: () => signed,
       signIn: async () => {
+        if (!cancelled) {
+          cancelled = true;
+          throw { error: 'auth_window_closed' };
+        }
         signed = true;
       },
       getUser: async () => ({ username: 'test' }),
@@ -29,6 +33,8 @@ export async function verify() {
   await import('../../src/preview-page.ts');
   await wait(() => !el('connect').disabled);
   el('connect').click();
+  await wait(() => /已取消登录|Sign-in cancelled/.test(el('status').textContent));
+  el('connect').click();
   await wait(() => !el('scan').hidden && !el('connect').disabled);
   el('scan').click();
   await wait(() => document.querySelector('summary'));
@@ -40,5 +46,5 @@ export async function verify() {
   el('scan').click();
   await new Promise((r) => setTimeout(r, 300));
   if (el('results').childElementCount || el('connect').disabled) throw Error('late result');
-  return ['login', 'scan', 'plain text', 'cancel'];
+  return ['cancel login', 'login', 'scan', 'plain text', 'cancel'];
 }
