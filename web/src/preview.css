@@ -1,0 +1,106 @@
+body:has(#preview) {
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
+}
+#preview {
+  max-width: 720px;
+  margin: auto;
+  padding: 24px clamp(16px, 5vw, 44px) 56px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#preview [hidden] {
+  display: none;
+}
+#preview header,
+#preview .row,
+#preview label,
+#preview summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#preview h1 {
+  font-size: 24px;
+  line-height: 1.3;
+  margin: 28px 0 8px;
+  letter-spacing: -0.02em;
+}
+#preview p,
+#preview small,
+#status {
+  color: var(--sb-text);
+  margin: 0;
+}
+#preview section {
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin: 22px 0 10px;
+}
+#preview .row,
+#preview label,
+#preview summary {
+  padding: 12px 0;
+}
+#preview button,
+#preview select {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 7px 12px;
+  max-width: 100%;
+}
+#preview button:hover,
+#preview summary:hover {
+  background: var(--hover);
+}
+#preview button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#preview #scan {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+}
+#preview #options,
+#preview details {
+  border-top: 1px solid var(--line);
+}
+#preview #hint {
+  font-size: 12px;
+  margin: 0 0 14px;
+}
+#preview .actions {
+  display: flex;
+  gap: 6px;
+}
+#preview summary {
+  cursor: pointer;
+}
+#preview pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 45vh;
+  font: inherit;
+  padding: 12px;
+  background: var(--hover);
+  border-radius: 10px;
+}
+#preview #results p {
+  padding: 12px 0;
+}
+#preview #close {
+  border: 0;
+  font-size: 20px;
+  padding: 0 10px;
+}

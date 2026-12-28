@@ -127,6 +127,10 @@ function openAccountMenu(anchor: HTMLButtonElement, session: NotesSession, puter
       closeMenus();
       void signOut(session, puter);
     }),
+    menuItem(getLocale() === 'zh' ? '笔记迁移预览' : 'Migration preview', () => {
+      closeMenus();
+      window.open('/preview/?lang=' + getLocale(), '_blank', 'noopener,noreferrer');
+    }),
     menuItem(t('diagnostics'), () => showDiagnostics(menu, anchor, puter), 'diagnostics'),
   );
 
