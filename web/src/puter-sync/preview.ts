@@ -15,7 +15,7 @@ export type Row = {
   issue?: 'unsupported' | 'folder' | 'encoding' | 'branches' | 'deleted' | 'unsafe' | 'large';
   text?: string;
   uploadBytes?: number;
-  attachment?: boolean;
+  attachment?: 'check' | 'present' | 'unresolved';
 };
 const limit = 20 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -52,7 +52,7 @@ async function row(path: string, source: Row['source'], text: string): Promise<R
     const plan = await prepare({ path, text, note, id, parents: [] });
     result.uploadBytes =
       bytes.length + encoder.encode(plan.record + JSON.stringify({ v: 1, note, id })).length;
-    result.attachment = /!\[\[|!\[[^\]\n]*\]\(\s*(?!https?:|data:)/i.test(text);
+    if (/!\[\[|!\[[^\]\n]*\]\(\s*(?!https?:|data:)/i.test(text)) result.attachment = 'check';
   }
   return result;
 }
@@ -68,7 +68,8 @@ export function classify(rows: Row[]) {
     if (!safe(r.path)) return 'unsafe';
     if (same.some((v) => v.path !== r.path)) return 'collision';
     if (r.issue) return r.issue;
-    if (same.some((v) => v.issue || v.hash !== r.hash)) return 'conflict';
+    if (r.attachment) return 'attachment';
+    if (same.some((v) => v.issue || v.attachment || v.hash !== r.hash)) return 'conflict';
     if (same.filter((v) => v.source === 'version').length > 1) return 'collision';
     if (same.find((v) => v.source === 'version') === r) return 'existing';
     return same.some((v) => v.source === 'version') || same[0] !== r ? 'reuse' : 'add';
@@ -199,9 +200,11 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
     await who();
     const available = await vaults();
     if (vault ? !available.includes(vault) : available.length) stop('incomplete');
+    if (files.length > 10000) stop('budget');
     const out: Row[] = [];
     const pending = [''];
     while (pending.length) {
+      if (out.length + pending.length > 10000) stop('budget');
       const prefix = pending.pop()!;
       const items = await list(prefix ? 'notes/' + prefix.slice(0, -1) : 'notes', !prefix);
       if (!items.length && prefix)
@@ -303,6 +306,7 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
       }
     }
     await who();
+    checkAttachments(out);
     return out;
   }
   async function vaults() {
@@ -313,4 +317,46 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
     return dirs.map((x) => x.name);
   }
   return { who, preview, vaults };
+}
+export async function manifestDigest(rows: Row[]) {
+  // Stable order across locales. Compare original cloud notes only.
+  const records = rows
+    .filter((r) => r.source === 'legacy' && r.hash !== null)
+    .map((r) => JSON.stringify([r.path, r.hash]))
+    .sort();
+  if (!records.length) return '';
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(records)));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function checkAttachments(rows: Row[]) {
+  const paths = new Set(rows.map((r) => JSON.stringify([r.source, r.path])));
+  for (const r of rows) {
+    if (!r.text || !r.attachment) continue;
+    const text = r.text.replace(/^```[^]*?^```/gm, '').replace(/`[^`\n]*`/g, '');
+    let status: Row['attachment'];
+    for (const m of text.matchAll(
+      /!\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]|!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\s)]+))/g,
+    )) {
+      const raw = (m[1] ?? m[2] ?? m[3]).split(/[?#]/)[0];
+      if (!raw || /^(https?:|data:|\/\/)/i.test(raw)) continue;
+      const parts = raw.startsWith('/') ? [] : r.path.split('/').slice(0, -1);
+      try {
+        for (const segment of decodeURIComponent(raw).split('/')) {
+          if (segment === '..') {
+            if (!parts.length) throw Error('outside');
+          } else if (segment && segment !== '.') parts.push(segment);
+        }
+        if (!paths.has(JSON.stringify([r.source, parts.join('/')]))) {
+          status = 'unresolved';
+          break;
+        }
+        status = 'present';
+      } catch {
+        status = 'unresolved';
+        break;
+      }
+    }
+    r.attachment = status;
+  }
 }

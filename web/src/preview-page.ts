@@ -1,7 +1,7 @@
 import './style.css';
 import './preview.css';
 import { loadPuter, type Puter } from './puter';
-import { inspection, classify, type Row } from './puter-sync/preview';
+import { inspection, manifestDigest, classify, type Row } from './puter-sync/preview';
 const zh = (new URLSearchParams(location.search).get('lang') || navigator.language).startsWith('zh');
 const t = (cn: string, en: string) => (zh ? cn : en);
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -37,6 +37,7 @@ close.onclick = () => {
   else window.close();
 };
 const labels = {
+  attachment: t('附件待核对', 'Check attachments'),
   add: t('可新增', 'New'),
   reuse: t('可复用', 'Identical'),
   existing: t('目标已有', 'Existing'),
@@ -55,7 +56,7 @@ const sources = {
   version: t('目标库', 'Destination'),
   local: t('本地', 'Local'),
 };
-function render(rows: Row[]) {
+function render(rows: Row[], digest: string) {
   const states = classify(rows);
   const count = (k: string) => states.filter((x) => x === k).length;
   const size = rows.reduce((n, r, i) => n + (states[i] === 'add' ? (r.uploadBytes ?? r.bytes) : 0), 0);
@@ -74,12 +75,19 @@ function render(rows: Row[]) {
     'Includes new text, revisions and indexes. Available storage is unknown.',
   );
   results.replaceChildren(summary, info);
+  if (digest) {
+    const fingerprint = document.createElement('small');
+    fingerprint.id = 'cloud-digest';
+    fingerprint.textContent = t('原有云端笔记校验码 ', 'Original cloud notes checksum ') + digest;
+    results.append(fingerprint);
+  }
   for (const [i, r] of rows.entries()) {
     const box = document.createElement('details'),
       head = document.createElement('summary'),
       tag = document.createElement('small');
     tag.textContent = sources[r.source] + ' · ' + labels[states[i]];
-    if (r.attachment) tag.textContent += t(' · 请核对附件', ' · Check attachments');
+    if (r.attachment === 'unresolved') tag.textContent += t(' · 未找到引用文件', ' · Reference not found');
+    if (r.attachment === 'present') tag.textContent += t(' · 文件存在，暂不导入', ' · Found, not imported');
     head.append(r.path, tag);
     box.append(head);
     box.ontoggle = () => {
@@ -188,7 +196,9 @@ async function run(authorize: boolean) {
       if (select.options.length && !select.value) throw Error('choose');
       const rows = await api.preview(select.value, files);
       control.signal.throwIfAborted();
-      render(rows);
+      const digest = await manifestDigest(rows);
+      control.signal.throwIfAborted();
+      render(rows, digest);
       status.textContent = rows.length
         ? t('只读 · ' + rows.length + ' 项', 'Read only · ' + rows.length)
         : t('未找到笔记', 'No notes found');
@@ -196,25 +206,36 @@ async function run(authorize: boolean) {
   } catch (e) {
     if (control.signal.aborted) return;
     const failure = e as { code?: string; error?: string; message?: string };
-    const code = typeof e === 'string' ? e : failure?.error ?? failure?.code ?? failure?.message;
+    const code = typeof e === 'string' ? e : (failure?.error ?? failure?.code ?? failure?.message);
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
     status.textContent =
-      code === 'choose'
-        ? t('请选择目标库', 'Select a library')
-        : code === 'rate' || code === 'too_many_requests'
-          ? t('请求过多，请稍后再试。', 'Rate limited. Try again later.')
-          : code === 'identity'
-            ? t('请确认笔记账户后重新连接。', 'Check your note account and reconnect.')
-            : code === 'budget'
-              ? t('超过本次预览上限，未生成结果。', 'Preview limit exceeded. No report generated.')
-              : code === 'auth_window_closed'
-                ? t('已取消登录', 'Sign-in cancelled')
-                : code === 'popup_blocked'
-                  ? t('请允许弹出登录窗口后重试。', 'Allow the sign-in popup and try again.')
-                  : t(
-                    '未能完整读取，请检查网络和授权后重试。',
-                    'Could not complete the scan. Check your connection and access, then retry.',
-                  );
+      code === 'incomplete'
+        ? t(
+            '目录或版本记录不完整，请刷新账户后重试。',
+            'Incomplete library. Refresh your account and try again.',
+          )
+        : code === 'encoding'
+          ? t('云端版本编码无效。', 'Invalid revision encoding.')
+          : code === 'storage_limit_reached'
+            ? t('云端空间不足。', 'Cloud storage full.')
+            : code === 'insufficient_funds'
+              ? t('账户额度不足。', 'Insufficient credits.')
+              : code === 'choose'
+                ? t('请选择目标库', 'Select a library')
+                : code === 'rate' || code === 'too_many_requests'
+                  ? t('请求过多，请稍后再试。', 'Rate limited. Try again later.')
+                  : code === 'identity'
+                    ? t('请确认笔记账户后重新连接。', 'Check your note account and reconnect.')
+                    : code === 'budget'
+                      ? t('超过本次预览上限，未生成结果。', 'Preview limit exceeded. No report generated.')
+                      : code === 'auth_window_closed'
+                        ? t('已取消登录', 'Sign-in cancelled')
+                        : code === 'popup_blocked'
+                          ? t('请允许弹出登录窗口后重试。', 'Allow the sign-in popup and try again.')
+                          : t(
+                              '未能完整读取，请检查网络和授权后重试。',
+                              'Could not complete the scan. Check your connection and access, then retry.',
+                            );
   } finally {
     if (active === control) {
       active = undefined;

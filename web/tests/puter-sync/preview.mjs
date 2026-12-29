@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { inspection, APP, classify } from '../../src/puter-sync/preview.ts';
+import { inspection, manifestDigest, APP, classify } from '../../src/puter-sync/preview.ts';
 import { prepare } from '../../src/puter-sync/revisions.ts';
 const vault = '1'.repeat(32),
   note = '2'.repeat(32),
@@ -83,6 +83,24 @@ assert.deepEqual(classify(await scan('', [new File([new Uint8Array([255])], 'bad
   'encoding',
 ]);
 assert((await scan())[0].uploadBytes > 1);
+const base = await scan();
+assert.equal(await manifestDigest(base), await manifestDigest([...base].reverse()));
+assert.notEqual(
+  await manifestDigest(base),
+  await manifestDigest([{ ...base[0], path: 'changed.md' }, base[1]]),
+);
+assert.notEqual(
+  await manifestDigest(base),
+  await manifestDigest([{ ...base[0], hash: 'changed' }, base[1]]),
+);
+const image = new File(['![alt](./test.png)'], 'c.md');
+const withImage = await scan('', [image, new File(['png'], 'test.png')]);
+assert.equal(withImage[2].attachment, 'present');
+assert.equal(classify(withImage)[2], 'attachment');
+assert.equal((await scan('', [image]))[2].attachment, 'unresolved');
+assert.equal((await scan('', [new File(['![[missing.png]]'], 'c.md')]))[2].attachment, 'unresolved');
+assert.equal((await scan('', [new File(['![a](https://example.org/)'], 'c.md')]))[2].attachment, undefined);
+assert.equal(await manifestDigest(withImage), await manifestDigest(base));
 pages.set('notes-v1', [folder(vault)]);
 assert.deepEqual(await api().vaults(), [vault]);
 pages.set(root, [folder(note)]);
