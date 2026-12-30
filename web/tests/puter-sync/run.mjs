@@ -173,6 +173,7 @@ try {
   await test('preview');
   await test('first-sync');
   await test('digest');
+  await test('rust-digest');
   await build({
     entryPoints: [fileURLToPath(new URL('./import-ui.mjs', import.meta.url))],
     bundle: true,

@@ -1,9 +1,9 @@
 export async function verify(phase) {
   let delivery;
-  if (phase==='digest') {
+  if (phase==='digest' || phase==='rust-digest') {
     document.getElementById('preview').setAttribute('data-first-sync','');
     history.replaceState(null,'','?host=browser#11111111-1111-1111-1111-111111111111');
-    window.NoteDigest={postMessage:value=>{delivery=value}};
+    window[phase==='digest'?'NoteDigest':'__slBridge']={postMessage:value=>{delivery=value}};
   }
   const first = phase === 'first-sync';
   if (first) document.getElementById('preview').setAttribute('data-first-sync','');
@@ -52,7 +52,7 @@ export async function verify(phase) {
   el('connect').click();
   await wait(() => !el('scan').hidden && !el('connect').disabled);
   el('scan').click();
-  if(phase==='digest'){
+  if(phase==='digest'||phase==='rust-digest'){
     await wait(()=>delivery);
     const [kind,id,key,body]=delivery.split(':');
     const [name,rows]=JSON.parse(decodeURIComponent(body));

@@ -218,8 +218,9 @@ async function run(authorize: boolean, gesture = false) {
           if (!user.uuid || user.uuid !== owner) throw Error('identity');
           const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode([sdk.appID,owner,'notes/'].join('\n')));
           const account = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
-          const channel = window as unknown as {NoteDigest?: {postMessage:(s:string)=>void},chrome?:{webview?:{postMessage:(s:string)=>void}}};
-          const port = channel.NoteDigest ?? channel.chrome?.webview;
+          type DigestPort = {postMessage:(s:string)=>void};
+          const channel = window as unknown as {NoteDigest?: DigestPort,__slBridge?:DigestPort,chrome?:{webview?:DigestPort}};
+          const port = window.top === window ? channel.NoteDigest ?? channel.__slBridge ?? channel.chrome?.webview : undefined;
           if (!port || rows.length > 10000) throw Error('incomplete');
           const data = encodeURIComponent(JSON.stringify([name,rows.map(r=>[r.path,r.hash,r.issue || ''])]));
           if(data.length>4000000) throw Error('budget');
