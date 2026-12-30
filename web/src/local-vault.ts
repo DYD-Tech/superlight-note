@@ -1,3 +1,4 @@
+import { remember } from './note-sync/local-history';
 import { getLocale } from './i18n';
 import { entryName, parentPath } from './note-name';
 import type { NoteStore, VaultItem } from './vault';
@@ -130,7 +131,20 @@ export class LocalVault implements NoteStore {
   write(rel: string, text: string, expected?: string) {
     return this.lock(async () => {
       if (expected === undefined) throw conflict();
-      return this.commit(rel, await this.file(rel), encode(text, expected), expected);
+      const raw = encode(text, expected);
+      if (this.external) return this.commit(rel, await this.file(rel), raw, expected);
+      try {
+        const h = await this.file(rel);
+        if ((await rawFile(await h.getFile())) !== expected) throw conflict();
+        if (expected !== raw) await remember(rel, 'previous', expected);
+        return await this.commit(rel, h, raw, expected);
+      } catch (e) {
+        if (e instanceof DOMException && ['NotFoundError','LocalConflict'].includes(e.name)) {
+          await remember(rel, 'conflict', raw);
+          throw conflict();
+        }
+        throw e;
+      }
     });
   }
   create(rel: string, text = '') {
@@ -141,6 +155,21 @@ export class LocalVault implements NoteStore {
       await absent(d, name);
       const handle = await d.getFileHandle(name, { create: true });
       return this.commit(rel, handle, text, null);
+    });
+  }
+  // Confirmed sync downloads only: create missing parent directories in this
+  // site's private root, then create the file without replacing any existing entry.
+  createNested(rel:string,text:string) {
+    return this.lock(async()=>{
+      if(this.external||!/\.md$/i.test(rel))throw Error('Site Markdown only');
+      const parts=rel.split('/');parts.forEach(check);
+      let d=this.root;
+      for(const part of parts.slice(0,-1)){
+        if(part.startsWith('.'))throw Error('Hidden folder');
+        d=await d.getDirectoryHandle(part,{create:true});
+      }
+      const name=entryName(rel);await absent(d,name);
+      return this.commit(rel,await d.getFileHandle(name,{create:true}),text,null);
     });
   }
   mkdir(rel: string) {
@@ -157,6 +186,13 @@ export class LocalVault implements NoteStore {
   delete(rel: string) {
     return this.lock(async () => {
       const d = await this.parent(rel);
+      if (!this.external && /\.md$/i.test(rel)) {
+        // A directory can also have a .md suffix; it is never recursively removed.
+        let file: FileSystemFileHandle | undefined;
+        try { file = await d.getFileHandle(entryName(rel)); }
+        catch (e) { if (!(e instanceof DOMException && e.name === 'TypeMismatchError')) throw e; }
+        if (file) await remember(rel, 'delete', await rawFile(await file.getFile()));
+      }
       // Never recursively delete files outside the visible Markdown tree.
       try {
         await d.removeEntry(entryName(rel), { recursive: false });
@@ -184,6 +220,8 @@ export class LocalVault implements NoteStore {
         throw new Error(
           tr('请在系统文件管理器中重命名，再刷新列表。', 'Rename in your file manager, then refresh.'),
         );
+      if (h.kind === 'file' && /\.md$/i.test(rel))
+        await remember(rel, 'rename', await rawFile(await (h as FileSystemFileHandle).getFile()), next);
       await move.call(h, name);
       return {
         rel: next,

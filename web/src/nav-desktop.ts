@@ -30,6 +30,7 @@ export function mountDesktopNav(
   session: NotesSession,
   dialogs: Dialogs,
   libraryAction: LibraryAction = (action) => action,
+  syncLocal:()=>boolean=()=>false,
 ): DesktopNav {
   let collapsed = localStorage.getItem(SIDEBAR_KEY) === '1';
   let libraryId = session.localLibraryId;
@@ -76,6 +77,7 @@ export function mountDesktopNav(
   byId('sidebar-collapse').addEventListener('click', () => nav.toggleCollapsed());
   byId('new-note').addEventListener('click', libraryAction(() => dialogs.newNote()));
   byId('sync-tree').addEventListener('click', libraryAction(() => {
+    if(syncLocal())return;
     if (session.requestSync() === 'ask-retry') {
       dialogs.ask(t('syncFailed'), session.syncErrorCause(), t('retry'), () => void session.sync());
     }
@@ -186,7 +188,7 @@ export function mountDesktopNav(
     tree.replaceChildren();
     const { items, currentRel, syncState, syncText } = session.snapshot();
     syncToolsVisibility();
-    paintSyncButton(byId<HTMLButtonElement>('sync-tree'), syncState, live, syncText);
+    paintSyncButton(byId<HTMLButtonElement>('sync-tree'), session.localLibraryId?'idle':syncState, live, session.localLibraryId?'':syncText);
     updateSelectTools();
 
     const files = items.filter((item) => !item.isDir && /\.md$/i.test(item.name));

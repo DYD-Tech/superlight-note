@@ -1,4 +1,4 @@
-html[data-local] [data-sync] {
+html[data-local] [data-sync]:not(#sync-tree):not(#list-sync) {
   display: none !important;
 }
 .local-menu > p {

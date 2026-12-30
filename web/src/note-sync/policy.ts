@@ -33,6 +33,7 @@ export type State =
 export type Event =
   | 'start'
   | 'snapshot_ok'
+  | 'managed_readback_ok'
   | 'dispatch'
   | 'receipt'
   | 'timeout'
@@ -66,6 +67,9 @@ export function advance(task: Task, key: Key, event: Event, observed?: string | 
         : task;
     case 'snapshot_ok':
       return state === 'staging' && observed === expected ? next('staged') : task;
+    case 'managed_readback_ok':
+      return state === 'staged' && plan === 'stage_only' && observed === expected
+        ? next('verified') : task;
     case 'dispatch':
       return state === 'staged' && plan === 'create_only' ? next('sending') : task;
     case 'receipt':

@@ -23,7 +23,8 @@ const server = createServer((req, res) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  let page = await context.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
   const target = {
     account: 'fixture',
@@ -110,7 +111,14 @@ try {
     void queue.run();
   });
   await page.waitForFunction(() => window.writes === 1);
-  await page.reload();
+  // Stop the renderer before the transport resolves, keeping the original profile.
+  const session = await page.context().newCDPSession(page);
+  const crashed = page.waitForEvent('crash');
+  void session.send('Page.crash').catch(() => {});
+  await crashed;
+  await page.close();
+  page = await context.newPage();
+  await page.goto('http://127.0.0.1:' + server.address().port);
   await page.evaluate(setup, target);
   await page.evaluate(async () => {
     const expect = (v, label) => {
@@ -125,13 +133,36 @@ try {
     const key = await queue.enqueue('dir/a.md', '# 原文', 1, null);
     expect((await queue.list()).length === 1 && key.edit === 1, 'idempotence');
     const base = (await state('dir/a.md')).expected;
-    await queue.enqueue('dir/a.md', '# 修改', 2, base);
+    const parent = 'a'.repeat(32);
+    const edit = await queue.enqueue('dir/a.md', '# 修改', 2, base, false, parent);
+    queue.close();
+    window.queue = await (await import('/lab.js')).openLabQueue(remote);
+    expect((await queue.list()).find(j => j.key.operation === edit.operation)?.parent === parent,
+      'restart preserves parent before network');
+    let rebound = false;
+    try { await queue.enqueue('dir/a.md', '# 修改', 2, base, false, 'b'.repeat(32)); }
+    catch { rebound = true; }
+    expect(rebound, 'cannot rebind an edit to a different receipt');
     await queue.run();
     expect(
       (await queue.list()).some((j) => j.state === 'staged') &&
         (await remote.read('notes/dir/a.md')) === '# 原文',
       'stage',
     );
+    expect(await queue.commitEdit(edit.operation, async () => 'uncertain') === 'uncertain',
+      'no receipt stays pending');
+    expect(await queue.commitEdit(edit.operation, async () => 'verified') === 'changed_after_commit',
+      'receipt alone cannot confirm an unchanged original');
+    expect((await queue.list()).find(j => j.key.operation === edit.operation).state === 'staged',
+      'retain staged text for recovery');
+    await replaceFixture('notes/dir/a.md', '# 修改');
+    expect(await queue.commitEdit(edit.operation, async () => 'verified') === 'verified',
+      'managed receipt plus readback');
+    queue.close();
+    window.queue = await (await import('/lab.js')).openLabQueue(remote);
+    expect((await queue.list()).find(j => j.key.operation === edit.operation).state === 'verified',
+      'persist verified edit');
+    await replaceFixture('notes/dir/a.md', '# 原文');
     for (const [f, reason] of [
       ['lost', 'retry'],
       ['offline', 'retry'],
@@ -266,7 +297,9 @@ try {
       {rows:[...batch.rows,row('CREATE.md')]}]) {
       await q.dispatch({...batch,...invalid}).then(()=>check(false),()=>{});
     }
-    for(let attempt=0;attempt<2;attempt++){
+    const firstApproval=crypto.randomUUID(),secondApproval=crypto.randomUUID();
+    for(let attempt=0;attempt<3;attempt++){
+      batch.approval=attempt===2?secondApproval:firstApproval;
       if(attempt===1)local.delete('seed.md');
       const done=await dispatchHostBatch(batch,session,{
         current:()=>binding,signal:new AbortController().signal,
@@ -274,11 +307,26 @@ try {
         receiveApproved:(i,text)=>{check(i===2);return replica.createExclusive('seed.md',text)}
       });
       check(done.sent.length===1&&done.sent[0].state==='verified');
-      check(done.received.length===1&&done.received[0].state==='verified');
-      check(local.get('seed.md')==='seed');
+      check(done.received.length===1&&done.received[0].state===(attempt===1?'conflict':'verified'));
+      check(attempt===1?!local.has('seed.md'):local.get('seed.md')==='seed');
       check(done.stale[0]==='busy.md'&&done.conflicts[0]==='different.md');
       check(!files.has('notes/old.md')&&!local.has('edit.md'));
     }
+    await q.dispatch({...batch,approval:firstApproval}).then(()=>check(false),()=>{});
+    // Simulate a filesystem create that completed, followed by lost callback and offline rename.
+    const lost={...binding,account:'isolated-lost-inbox'}, moved=new Map();let issued=0;
+    const recv={read:async p=>moved.get(p)??null,createExclusive:async(p,t)=>{
+      issued++;moved.set(p,t);throw {code:'offline'};
+    }};
+    let interrupted=await openBoundTransfers(lost,{...session,current:()=>lost},()=>lost,recv);
+    await interrupted.receive('seed.md',hash);await interrupted.run();interrupted.close();
+    moved.set('renamed.md',moved.get('seed.md'));moved.delete('seed.md');
+    interrupted=await openBoundTransfers(lost,{...session,current:()=>lost},()=>lost,recv);
+    const wall=Date.now;Date.now=()=>wall()+24*3600*1000;
+    try{
+      const resumed=await interrupted.run(true);
+      check(resumed.received[0].state==='conflict'&&issued===1&&!moved.has('seed.md')&&moved.get('renamed.md')==='seed');
+    }finally{Date.now=wall;interrupted.close()}
     q.close();
   });
   console.log('PASS bound transfers: restart, cancel, receive, local conflict, exclusive send, stage, replay and stale binding');

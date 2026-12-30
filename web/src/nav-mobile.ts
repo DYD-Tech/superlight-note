@@ -39,6 +39,7 @@ export function mountMobileNav(
   session: NotesSession,
   dialogs: Dialogs,
   libraryAction: LibraryAction = (action) => action,
+  syncLocal:()=>boolean=()=>false,
 ): MobileNav {
   let cwd = '';
   let libraryId = session.localLibraryId;
@@ -107,6 +108,7 @@ export function mountMobileNav(
     render();
   });
   byId('list-sync').addEventListener('click', libraryAction(() => {
+    if(syncLocal())return;
     if (session.requestSync() === 'ask-retry') {
       dialogs.ask(t('syncFailed'), session.syncErrorCause(), t('retry'), () => void session.sync());
     }
@@ -255,7 +257,7 @@ export function mountMobileNav(
     if (cwd && !items.some((item) => item.isDir && item.rel === cwd)) {
       while (cwd && !items.some((item) => item.isDir && item.rel === cwd)) cwd = parentPath(cwd);
     }
-    paintSyncButton(byId<HTMLButtonElement>('list-sync'), syncState, live, syncText);
+    paintSyncButton(byId<HTMLButtonElement>('list-sync'), session.localLibraryId?'idle':syncState, live, session.localLibraryId?'':syncText);
     paintChrome();
 
     const body = byId('list-body');

@@ -18,11 +18,21 @@ type Incoming = {
   expected: string;
   state: 'queued' | 'applying' | 'paused' | 'conflict' | 'verified';
   pause?: Pause;
+  issued?: boolean;
+  approvals?: string[];
 };
 const hash = /^[0-9a-f]{64}$/;
+const ticketId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+function validHistory(job:Incoming) {
+  check(['queued','applying','paused','conflict','verified'].includes(job.state) &&
+    (job.issued===undefined || typeof job.issued==='boolean') &&
+    (job.approvals===undefined || (Array.isArray(job.approvals) &&
+      job.approvals.every(id=>typeof id==='string'&&ticketId.test(id)) &&
+      new Set(job.approvals).size===job.approvals.length)));
+}
 
 type Confirmation = {
-  target: Target; complete: boolean; rows: Row[]; edit: number;
+  target: Target; complete: boolean; rows: Row[]; edit: number; approval?: string;
   approved: { path:string; direction:'send'|'receive'; expected:string }[];
 };
 
@@ -70,28 +80,42 @@ export async function dispatchHostBatch(
   }
 }
 
-export function openBoundTransfers(target:Target,session:Parameters<typeof boundPuter>[1],current:()=>Target,local:LocalReplica) {
-  return openTransfers(boundPuter(target,session,current),local);
+export function openBoundTransfers(target:Target,session:Parameters<typeof boundPuter>[1],current:()=>Target,local:LocalReplica,stores?:{inbox:string;outbox:string}) {
+  return openTransfers(boundPuter(target,session,current),local,stores);
 }
 
-export async function openTransfers(cloud: SyncCloud, local: LocalReplica) {
+export async function openTransfers(cloud: SyncCloud, local: LocalReplica, stores?:{inbox:string;outbox:string}) {
   cloud.guard();
-  const incoming = await durable<Incoming>('sl-note-inbox-v1');
-  const outgoing = await openOutbox(cloud).catch(error=>{incoming.close();throw error});
+  const incoming = await durable<Incoming>(stores?.inbox??'sl-note-inbox-v1');
+  const outgoing = await openOutbox(cloud,stores?.outbox).catch(error=>{incoming.close();throw error});
   const locked = <T>(f:()=>Promise<T>)=>navigator.locks.request('sl-queue:'+cloud.account,f);
   async function list() {
     cloud.guard();
     return (await incoming.all()).filter(x=>x.binding===cloud.binding);
   }
-  async function receive(path:string, expected:string, confirmed=false) {
+  async function receive(path:string, expected:string, confirmed=false, approval?:string) {
     validate(path);
     check(hash.test(expected));
     return locked(async()=>{
       const id = await digest(JSON.stringify([cloud.binding,path,expected]));
       cloud.guard();
       const old = await incoming.get(id);
-      if (!old || (confirmed && old.state==='verified'))
-        await incoming.put(id,{id,binding:cloud.binding,path,expected,state:'queued'});
+      if(old){validHistory(old);check(old.id===id && old.path===path && old.expected===expected && old.binding===cloud.binding)}
+      if(approval!==undefined) check(confirmed && ticketId.test(approval));
+      if(!old) {
+        await incoming.put(id,{id,binding:cloud.binding,path,expected,state:'queued',issued:false,approvals:approval?[approval]:[]});
+      } else if(confirmed) {
+        const seen=old.approvals??[];
+        // Replaying any old ticket cannot re-arm a newer decision.
+        if(approval && seen.includes(approval) && seen.at(-1)!==approval) throw Error('expired approval');
+        const fresh=!!approval && !seen.includes(approval);
+        const approvals=fresh?[...seen,approval!]:seen;
+        if(fresh && old.approvals && (old.state==='verified'||old.state==='conflict'))
+          await incoming.put(id,{id,binding:cloud.binding,path,expected,state:'queued',issued:false,approvals});
+        else if(old.state==='verified')
+          await incoming.put(id,{...old,state:'applying',issued:true,approvals});
+        else if(fresh)await incoming.put(id,{...old,approvals});
+      }
       return id;
     });
   }
@@ -100,14 +124,18 @@ export async function openTransfers(cloud: SyncCloud, local: LocalReplica) {
     const mark = (state:Incoming['state'],pause?:Pause)=>incoming.put(id,{...job,state,pause});
     try {
       validate(path);
+      validHistory(job);
       check(id===await digest(JSON.stringify([cloud.binding,path,expected])) && hash.test(expected));
       cloud.guard();
       const original=await local.read(path);
       if(original!==null && await digest(original)!==expected) return mark('conflict');
+      if(original===null && (job.issued===true || job.state==='applying' ||
+          (job.issued===undefined && job.state==='paused')))return mark('conflict');
       const text=await cloud.read('notes/'+path);
       if(await digest(text)!==expected) return mark('conflict');
       if(signal?.aborted) return;
       if(original===null) {
+        job={...job,issued:true};
         await mark('applying');
         cloud.guard();
         if(signal?.aborted) return;
@@ -190,7 +218,7 @@ export async function openTransfers(cloud: SyncCloud, local: LocalReplica) {
     for(const path of report.download) {
       if(!selected.has(path)) continue;
       signal?.throwIfAborted();
-      ids.add(await receive(path,index.get(path)!.hash!,true));
+      ids.add(await receive(path,index.get(path)!.hash!,true,confirmation.approval));
     }
     const result=await run(true,signal,ids);
     return {stale,conflicts:report.conflict,

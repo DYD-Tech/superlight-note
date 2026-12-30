@@ -16,7 +16,7 @@ window.noteTarget = (() => {
     info.textContent = t('正在读取同步目标…','Reading target…')
     const labelsByType = {off:t('关闭同步','Off'),dav:'WebDAV',puter:'Puter',legacy:t('原有设置','Original settings')}
     const label = value => labelsByType[value.split('-')[0]] + (value.includes('-') ? ' · '+value.split('-')[1].slice(0,8) : '')
-    for (const [value,text] of [['off',labelsByType.off],['dav','WebDAV'],['puter','Puter'],['legacy',t('笔记迁移预览','Migration preview')]]) select.add(new Option(text,value))
+    for (const [value,text] of [['off',labelsByType.off],['dav','WebDAV'],['puter','Puter'],['legacy',t('迁移与同步操作预览','Migration and sync operations')]]) select.add(new Option(text,value))
     select.value = 'puter'
     close.textContent = t('关闭','Close')
     close.onclick = () => dialog.close()
@@ -62,8 +62,8 @@ window.noteTarget = (() => {
       go.textContent = select.value === 'legacy' ? t('打开','Open') : t('预览','Preview')
       if(select.value==='off') go.textContent=t('关闭同步','Turn off')
       status.textContent = {off:t('保留本地和云端文件。','Keep local and cloud files.'), dav:t('比较已保存的笔记与设置中的 WebDAV 目录。','Compare saved notes with the configured WebDAV folder.'),
-        puter:t('仅比较已保存的笔记。绑定后暂停 WebDAV 笔记同步，Puter 暂不自动写入。','Compare saved notes. Binding pauses WebDAV note sync. Puter writes remain off.'),
-        legacy:t('进入原有迁移工具，包含导入操作。','Open the existing migration tool, including import actions.')}[select.value]
+        puter:t('仅比较已保存的笔记。绑定后暂停 WebDAV 笔记同步；明确确认的新文件可收发，不自动覆盖已有原件。','Compare saved notes. Binding pauses WebDAV note sync; confirmed new files can transfer. Existing files are never automatically replaced.'),
+        legacy:t('打开迁移预览及跨设备同步操作记录。','Open the migration preview and cross-device sync operation records.')}[select.value]
     }
     select.onchange()
     go.onclick = () => {

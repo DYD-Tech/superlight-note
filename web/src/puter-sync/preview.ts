@@ -328,7 +328,21 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
     await who();
     return dirs.map((x) => x.name);
   }
-  return { who, preview, vaults, firstPreview };
+  // Explicit export only: both observed versions must still match this comparison.
+  async function conflictPair(path:string, files:File[], rows:Row[]) {
+    const matches=rows.filter(r=>r.path===path);
+    const l=matches.find(r=>r.source==='local'), c=matches.find(r=>r.source==='legacy');
+    if(!safe(path)||!path.toLowerCase().endsWith('.md')||matches.length!==2||!l?.hash||!c?.hash||l.hash===c.hash||l.issue||c.issue)stop('incomplete');
+    const selected=files.filter(f=>(f.webkitRelativePath?.split('/').slice(1).join('/')||f.name)===path);
+    if(selected.length!==1||selected[0].size>limit)stop('incomplete');
+    await who();
+    const local=decodeBytes(new Uint8Array(await selected[0].arrayBuffer()));
+    const cloud=await read('notes/'+path);
+    if((await row(path,'local',local,true)).hash!==l.hash||(await row(path,'legacy',cloud,true)).hash!==c.hash)stop('incomplete');
+    await who(); check();
+    return {local,cloud};
+  }
+  return { who, preview, vaults, firstPreview, conflictPair };
 }
 export async function manifestDigest(rows: Row[]) {
   // Stable order across locales. Compare original cloud notes only.

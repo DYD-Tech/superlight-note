@@ -111,6 +111,8 @@ function transport(
 }
 
 type Job = Task & {
+  // Immutable receipt observed when editing began. Never infer it on restart.
+  parent?: string;
   path: string;
   text: string;
   base: string | null;
@@ -123,10 +125,14 @@ type Store = Job | { limit: Pause };
 type Cloud = ReturnType<typeof isolatedPuter>;
 const uuid = () => crypto.randomUUID().replaceAll('-', '');
 export async function openLabQueue(cloud: Cloud) {
-  return openOutbox(cloud, 'sl-isolated-puter-queue-v1');
+  return openQueue(cloud, 'sl-isolated-puter-queue-v1');
 }
 export type SyncCloud = Pick<Cloud,'account'|'binding'|'guard'|'read'|'create'>;
 export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1') {
+  const { enqueue, list, run, limited, limit, close } = await openQueue(cloud, database);
+  return { enqueue, list, run, limited, limit, close };
+}
+async function openQueue(cloud: SyncCloud, database: string) {
   const db = await durable<Store>(database);
   const rateKey = 'rate:' + cloud.account;
   const locked = <T>(fn: () => Promise<T>) => navigator.locks.request('sl-queue:' + cloud.account, fn);
@@ -138,8 +144,9 @@ export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1
         (a, b) => a.path.localeCompare(b.path, 'en', { sensitivity: 'variant' }) || a.key.edit - b.key.edit,
       );
   }
-  async function enqueue(path: string, text: string, edit: number, base: string | null, confirmed=false) {
+  async function enqueue(path: string, text: string, edit: number, base: string | null, confirmed=false, parent?: string) {
     validate(path);
+    check(parent === undefined || (validId(parent) && base !== null && !confirmed));
     check(
       Number.isSafeInteger(edit) && edit >= 0 && typeof text === 'string' && !/[\ud800-\udfff]/u.test(text),
     );
@@ -154,7 +161,7 @@ export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1
          pending.suppliedBase===base && pending.state!=='conflict') return pending.key;
       const same = jobs.find((j) => j.key.edit === edit);
       if (same) {
-        check(same.expected === expected && same.suppliedBase === base);
+        check(same.expected === expected && same.suppliedBase === base && same.parent === parent);
         return same.key;
       }
       check(jobs.every((j) => j.key.edit < edit));
@@ -169,6 +176,7 @@ export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1
         text,
         base: baseline,
         suppliedBase: base,
+        ...(parent === undefined ? {} : { parent }),
         expected,
         created: Date.now(),
         state: 'queued',
@@ -302,5 +310,24 @@ export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1
       return list();
     });
   }
-  return { enqueue, list, run, limited, limit, close: db.close };
+  // Only the isolated adapter can commit a managed edit. Keep the local writer
+  // lock through dispatch so a newer edit cannot be accepted between checks.
+  async function commitEdit(id: string, submit: () => Promise<string>) {
+    return locked(async () => {
+      cloud.guard();
+      const job = await db.get(id);
+      check(job && 'key' in job && job.key.binding === cloud.binding &&
+        job.key.operation === id && job.plan === 'stage_only' && job.parent && validId(job.parent));
+      if (job.state !== 'staged' || await limited()) return 'wait';
+      const result = await submit();
+      if (result !== 'verified') return result;
+      const body = await cloud.read('notes/' + job.path);
+      const next = advance(job, job.key, 'managed_readback_ok', await digest(body));
+      if (body !== job.text || next.state !== 'verified') return 'changed_after_commit';
+      cloud.guard();
+      await db.put(id, { ...job, ...next });
+      return result;
+    });
+  }
+  return { enqueue, list, run, limited, limit, commitEdit, close: db.close };
 }

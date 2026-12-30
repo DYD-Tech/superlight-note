@@ -1,4 +1,5 @@
 import { protectDrafts } from './local-drafts';
+import { remember } from './note-sync/local-history';
 import './local.css';
 import { LocalVault, picker, tr, decode } from './local-vault';
 import { LAST_NOTE_KEY, type NotesSession } from './notes-session';
@@ -7,7 +8,7 @@ import type { Dialogs } from './dialogs';
 import { errorText } from './error-text';
 import { getLocale, onLocaleChange } from './i18n';
 
-export type LibraryMenu = { label: () => string; tip: () => string; items: () => [string, () => void][] };
+export type LibraryMenu = { label: () => string; tip: () => string; items: () => [string, () => void][]; sync:()=>void };
 function download(name: string, blob: Blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -123,13 +124,32 @@ export async function localLibrary(
   rescue.onclick = exportNote;
   const warning = document.querySelector<HTMLElement>('#conflict span')!;
   warning.removeAttribute('data-i18n');
-  document.getElementById('conflict')!.append(rescue);
+  const keep = document.createElement('button');
+  keep.type = 'button';
+  keep.className = 'ghost';
+  keep.onclick = () => run(async () => {
+    const current = session.currentMarkdown;
+    if (vault.external || !session.snapshot().conflict || !current?.dirty) return;
+    // Take the editor's current draft, even if it changed after the first failed save.
+    const id = await remember(current.rel, 'conflict', current.text);
+    const {showHistory} = await import('./local-history-panel');
+    await showHistory(download, async () => {
+      if (!vault.external && session.leaveEditorAction() === 'leave') await session.sync();
+    }, id);
+  });
+  document.getElementById('conflict')!.append(rescue, keep);
+  const updateKeep = () => {
+    keep.hidden = vault.external || !session.snapshot().conflict || !session.currentMarkdown?.dirty;
+  };
+  updateKeep();
+  session.subscribe(updateKeep, 'doc');
   function labels() {
     warning.textContent = tr(
       '原文件有变化。重新加载会放弃当前修改。',
       'File changed. Reload discards your edits.',
     );
     chip.textContent = rescue.textContent = tr('导出', 'Export');
+    keep.textContent = tr('保留当前冲突稿','Keep current conflict draft');
   }
   labels();
   onLocaleChange(labels);
@@ -185,7 +205,9 @@ export async function localLibrary(
     if (document.hidden && session.snapshot().dirty && session.leaveEditorAction() === 'confirm')
       void session.saveNow();
   });
+  const openSync=()=>window.open('/sync/?lang=' + getLocale() + (vault.external ? '' : '&local=device'), '_blank', 'noopener,noreferrer');
   return {
+    sync:openSync,
     label: () => (vault.external ? vault.root.name : tr('本地笔记', 'Local notes')),
     tip: () =>
       vault.external
@@ -203,14 +225,16 @@ export async function localLibrary(
             : tr('离线启动尚未就绪。', 'Offline launch not ready.')),
     items: () => {
       const entries: [string, () => void][] = [];
-      entries.push([tr('笔记同步', 'Note sync'), () => {
-        window.open('/sync/?lang=' + getLocale() + (vault.external ? '' : '&local=device'), '_blank', 'noopener,noreferrer');
-      }]);
+      entries.push([tr('笔记同步', 'Note sync'), openSync]);
       if (vault.external)
         entries.push([
           tr('返回本地笔记', 'Back to local notes'),
           () => run(async () => enter(await LocalVault.device())),
         ]);
+      if (!vault.external) entries.push([tr('本机历史与恢复','Local history and recovery'), () => run(async()=>{
+        const {showHistory}=await import('./local-history-panel');
+        await showHistory(download,async()=>{if(!vault.external)await session.sync()});
+      })]);
       if (recover) entries.push([tr('恢复草稿', 'Recover draft'), () => run(() => recover(true))]);
       const choose = picker();
       if (choose)

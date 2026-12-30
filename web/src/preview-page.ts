@@ -233,7 +233,9 @@ async function run(authorize: boolean, gesture = false) {
         const {compareFirst, deviceFiles} = await import('./note-sync/first-preview');
         const local = device ? await deviceFiles(control.signal) : files;
         control.signal.throwIfAborted();
-        const report = compareFirst(await api.firstPreview(local), device);
+        const keyAtScan=owner;
+        const rows=await api.firstPreview(local);
+        const report = compareFirst(rows, device);
         control.signal.throwIfAborted();
         const labels = {
           review: t('需检查','Review'), conflict: t('同名异文','Conflicts'),
@@ -253,11 +255,36 @@ async function run(authorize: boolean, gesture = false) {
               const list = document.createElement('pre');
               list.textContent = paths.join('\n');
               detail.append(list);
+              if(key==='conflict'){
+                list.replaceChildren();
+                for(const path of paths){
+                  const b=document.createElement('button');b.type='button';
+                  b.textContent=t('导出两份：','Export both: ')+path;
+                  b.onclick=async()=>{
+                    b.disabled=true;
+                    try {
+                      const pair=await api.conflictPair(path,device?await deviceFiles(control.signal):local,rows);
+                      const {zipSync,strToU8}=await import('fflate');
+                      if(!b.isConnected||control.signal.aborted||owner!==keyAtScan) return;
+                      const name=path.split('/').pop()!;
+                      const blob=new Blob([zipSync({['local/'+name]:strToU8(pair.local),['cloud/'+name]:strToU8(pair.cloud)}).slice().buffer],{type:'application/zip'});
+                      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='conflict-'+name+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+                      status.textContent=t('已准备两份冲突稿，原件未改动。','Both versions exported. Originals unchanged.');
+                    } catch { if(b.isConnected)status.textContent=t('无法重新核对两份原稿，请重新预览。','Could not verify both versions. Preview again.'); }
+                    finally{b.disabled=false}
+                  };
+                  list.append(b,document.createTextNode('\n'));
+                }
+              }
             }
           };
           results.append(detail);
         }
         status.textContent = results.childElementCount ? t('预览完成 · 未写入','Preview complete · No writes') : t('未找到笔记','No notes found');
+        if(device){
+          const {offerDeviceTransfers}=await import('./note-sync/device-panel');
+          dispose=await offerDeviceTransfers(results,sdk,keyAtScan,rows,control.signal,t);
+        }
         return;
       }
       if (select.options.length && !select.value) throw Error('choose');
@@ -323,6 +350,17 @@ window.addEventListener('pagehide', () => {
 });
 reset();
 busy(false);
+if (!batch) {
+  const ledger=document.createElement('button');ledger.type='button';
+  ledger.textContent=t('跨设备同步操作记录（预览）','Cross-device sync operations (preview)');
+  ledger.onclick=()=>void import('./note-sync/intent-panel').then(m=>m.showIntentPanel(t));
+  $('#intro').after(ledger);
+}
+if(device){
+  const settings=document.createElement('div');
+  $('#intro').after(settings);
+  void import('./note-sync/device-panel').then(m=>m.mountDeviceSettings(settings,t)).catch(()=>{settings.textContent=t('本机同步设置暂不可用。','Device sync settings unavailable.')});
+}
 if (parent !== window) parent.postMessage('note-preview-ready', 'https://app.superlight');
 if(batch){
   const ctrl=new AbortController();

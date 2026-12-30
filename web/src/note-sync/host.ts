@@ -55,7 +55,7 @@ export async function transfer(sdk:Puter,id:string,signal:AbortSignal) {
     await call('check');
     live();
   };
-  const result=await dispatchHostBatch({target,complete:true,rows,approved,edit:grant.edit},{
+  const result=await dispatchHostBatch({target,complete:true,rows,approved,edit:grant.edit,approval:id},{
     current:live,
     async read(path){await verify();return fs.read(path)},
     async write(path,value,options){await verify();return fs.write(path,value,options)}

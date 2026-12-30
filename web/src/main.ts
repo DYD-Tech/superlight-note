@@ -49,10 +49,12 @@ async function mount(): Promise<void> {
     session,
     libraryAction(() => session.openTitleAsName(dialogs.rename)),
   );
-  const desktop = mountDesktopNav(session, dialogs, libraryAction);
-  const mobile = mountMobileNav(session, dialogs, libraryAction);
-  mountLayout(session, desktop, mobile, dialogs.confirmLeaveEditor);
   let local: import("./local-library").LibraryMenu | undefined;
+  const syncLocal=()=>{if(!local)return false;local.sync();return true};
+  const desktop = mountDesktopNav(session, dialogs, libraryAction, syncLocal);
+  const mobile = mountMobileNav(session, dialogs, libraryAction, syncLocal);
+  mountLayout(session, desktop, mobile, dialogs.confirmLeaveEditor);
+
   const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, auth.show, byId('editor-actions'), () => local);
 
   async function openLibrary(puter: Puter, isMock = false): Promise<void> {
