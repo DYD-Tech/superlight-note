@@ -1,3 +1,4 @@
+import type { LibraryMenu } from './local-library';
 import './web-footer.css';
 import footerHtml from './web-footer.html?raw';
 import { applyStaticI18n, getLocale, onLocaleChange, t, type Locale } from './i18n';
@@ -16,7 +17,8 @@ export function mountWebFooters(
   session: NotesSession,
   showSignIn: () => void,
   editorActions: HTMLElement,
-): { showAccount(puter: Puter, isMock: boolean): void } {
+  library?: () => LibraryMenu | undefined,
+): { refresh(): void; showAccount(puter: Puter, isMock: boolean): void } {
   let account: { puter: Puter; isMock: boolean; name: string } | null = null;
   const template = document.createElement('template');
   template.innerHTML = footerHtml;
@@ -41,7 +43,21 @@ export function mountWebFooters(
     const button = footer.querySelector<HTMLButtonElement>('.who')!;
     button.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (!account) {
+      const source = library?.();
+      if (source) {
+        if (openAnchor === button) return closeMenus();
+        closeMenus();
+        const menu = document.createElement('div');
+        menu.className = 'tree-menu note-panel note-menu note-menu-anchor note-menu-actions local-menu';
+        menu.setAttribute('role', 'menu');
+        const tip = document.createElement('p');
+        tip.textContent = source.tip();
+        menu.append(tip);
+        for (const [label, action] of source.items()) {
+          menu.append(menuItem(label, () => { closeMenus(); action(); }));
+        }
+        showMenu(menu, button, 'left');
+      } else if (!account) {
         closeMenus();
         showSignIn();
       } else if (openAnchor === button) {
@@ -62,18 +78,19 @@ export function mountWebFooters(
   });
 
   function paintAccounts(): void {
-    const label = account
+    const source = library?.();
+    const label = source ? source.label() : account
       ? account.isMock ? (getLocale() === 'zh' ? '本地模拟' : 'Local mock') : account.name || t('signedIn')
       : t('signIn');
-    editorSignIn.hidden = account !== null;
+    editorSignIn.hidden = !!source || account !== null;
     editorSignInLabel.textContent = t('signIn');
     for (const footer of footers) {
-      footer.button.toggleAttribute('data-guest', !account);
-      footer.button.setAttribute('aria-haspopup', account ? 'menu' : 'dialog');
-      footer.button.title = account ? t('currentAccount') : t('signIn');
+      footer.button.toggleAttribute('data-guest', !source && !account);
+      footer.button.setAttribute('aria-haspopup', source || account ? 'menu' : 'dialog');
+      footer.button.title = source ? label : account ? t('currentAccount') : t('signIn');
       footer.label.textContent = label;
-      footer.initial.textContent = account ? label.charAt(0).toUpperCase() : '';
-      footer.signInIcon.toggleAttribute('hidden', account !== null);
+      footer.initial.textContent = source || account ? label.charAt(0).toUpperCase() : '';
+      footer.signInIcon.toggleAttribute('hidden', !!source || account !== null);
     }
   }
   paintAccounts();
@@ -82,6 +99,7 @@ export function mountWebFooters(
     paintAccounts();
   });
   return {
+    refresh: paintAccounts,
     showAccount(puter, isMock) {
       const current = { puter, isMock, name: '' };
       account = current;
@@ -119,14 +137,22 @@ function wireLang(button: HTMLButtonElement): void {
 function openAccountMenu(anchor: HTMLButtonElement, session: NotesSession, puter: Puter): void {
   closeMenus();
   const menu = document.createElement('div');
-  menu.className = 'tree-menu';
+  menu.className = 'tree-menu note-panel note-menu note-menu-anchor note-menu-actions';
   menu.setAttribute('role', 'menu');
 
   menu.append(
+    menuItem(getLocale() === 'zh' ? '打开本地笔记' : 'Open local notes', () => {
+      closeMenus();
+      window.open('/app/?local=1&lang=' + getLocale(), '_blank', 'noopener');
+    }),
     menuItem(t('signOut'), () => {
       closeMenus();
       void signOut(session, puter);
     }),
+      menuItem(getLocale() === 'zh' ? '笔记同步' : 'Note sync', () => {
+        closeMenus();
+        window.open('/sync/?lang=' + getLocale(), '_blank', 'noopener,noreferrer');
+      }),
     menuItem(getLocale() === 'zh' ? '笔记迁移预览' : 'Migration preview', () => {
       closeMenus();
       window.open('/preview/?lang=' + getLocale(), '_blank', 'noopener,noreferrer');
@@ -180,7 +206,7 @@ async function runUsage(puter: Puter, button: HTMLButtonElement, result: HTMLEle
 function openLangMenu(anchor: HTMLButtonElement): void {
   closeMenus();
   const menu = document.createElement('div');
-  menu.className = 'tree-menu lang-menu';
+  menu.className = 'tree-menu lang-menu note-panel note-menu note-menu-anchor note-menu-actions';
   menu.setAttribute('role', 'menu');
   const current = getLocale();
   menu.append(langOption('zh', current), langOption('en', current));

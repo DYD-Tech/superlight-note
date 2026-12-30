@@ -398,37 +398,12 @@
   border: 0;
   padding: 0;
   margin: 0;
-  background: rgba(0, 0, 0, 0.32);
   cursor: pointer;
 }
 
 .list-sheet-card {
   position: relative;
   margin: 24px;
-  width: min(400px, calc(100vw - 48px));
-  max-height: min(640px, calc(100dvh - 48px));
-  overflow: auto;
-  -webkit-overflow-scrolling: touch;
-  background: var(--card);
-  border-radius: 14px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
-}
-
-.list-sheet-head {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 17px 17px 12px;
-  border-bottom: 0.5px solid color-mix(in srgb, var(--list-separator) 70%, transparent);
-}
-
-.list-sheet-mark {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .list-sheet-mark.folder {
@@ -439,81 +414,12 @@
   color: var(--list-secondary);
 }
 
-.list-sheet-mark svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-}
-
 .list-sheet-title {
   min-width: 0;
   flex: 1;
-  color: var(--text);
-  font-size: 14px;
-  line-height: 18px;
-  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.list-sheet-actions {
-  padding: 7px 5px;
-  display: flex;
-  flex-direction: column;
-}
-
-.list-sheet-actions button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  appearance: none;
-  border: 0;
-  text-align: left;
-  background: transparent;
-  color: var(--text);
-  min-height: 47px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 17px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.list-sheet-actions button + button {
-  margin-top: 2px;
-}
-
-.list-sheet-actions button:active {
-  background: var(--chip);
-}
-
-.list-sheet-actions .sic {
-  flex: 0 0 auto;
-  width: 27px;
-  height: 27px;
-  margin-right: 12px;
-  border-radius: 7px;
-  background: var(--chip);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.list-sheet-actions .sic svg {
-  width: 13.5px;
-  height: 13.5px;
-  display: block;
-}
-
-.list-sheet-actions button.danger {
-  color: var(--error);
-  font-weight: 600;
-}
-
-.list-sheet-actions button.danger .sic {
-  background: color-mix(in srgb, var(--error) 12%, var(--card));
 }
 
 @media (prefers-color-scheme: dark) {

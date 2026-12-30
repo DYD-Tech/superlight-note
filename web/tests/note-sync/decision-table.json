@@ -1,0 +1,939 @@
+{
+  "contract_version": 1,
+  "cases": [
+    {
+      "name": "row01_all_same",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": []
+    },
+    {
+      "name": "row02_local_modified",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "upload",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row03_remote_modified",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_B",
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "download",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row03_remote_changed_etag_only",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "download",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row04_both_modified",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_C",
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "conflict_copy",
+          "path": "notes/a.md",
+          "to": "notes/a (冲突 2026-11-22 100000 pc).md"
+        }
+      ]
+    },
+    {
+      "name": "row04_both_modified_same_content",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_B",
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": []
+    },
+    {
+      "name": "row05_local_deleted_l2",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A"
+        }
+      ],
+      "local": {},
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "delete_remote",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row05_local_deleted_l1_blocked",
+      "level": 1,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A"
+        }
+      ],
+      "local": {},
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": []
+    },
+    {
+      "name": "row06_delete_meets_remote_edit",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A"
+        }
+      ],
+      "local": {},
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_B",
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "download",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row07_both_gone",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A"
+        }
+      ],
+      "local": {},
+      "remote": {},
+      "expect_actions": [
+        {
+          "op": "drop_baseline",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row08_local_missing_no_tombstone",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {},
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": []
+    },
+    {
+      "name": "row09_remote_deleted_l2",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {},
+      "expect_actions": [
+        {
+          "op": "delete_local",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "row09_remote_deleted_l1_blocked",
+      "level": 1,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {},
+      "expect_actions": []
+    },
+    {
+      "name": "row10_remote_listing_truncated",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": true,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {},
+      "expect_actions": [
+        {
+          "op": "abort_deletes",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "name": "row11_no_base_local_only",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [],
+      "tombstones": [],
+      "local": {
+        "notes/new.md": {
+          "sha256": "H_N"
+        }
+      },
+      "remote": {},
+      "expect_actions": [
+        {
+          "op": "upload",
+          "path": "notes/new.md"
+        }
+      ]
+    },
+    {
+      "name": "row12_no_base_remote_only",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [],
+      "tombstones": [],
+      "local": {},
+      "remote": {
+        "notes/from-phone.md": {
+          "sha256": "H_P",
+          "etag": "\"e9\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "download",
+          "path": "notes/from-phone.md"
+        }
+      ]
+    },
+    {
+      "name": "row13_no_base_both_created",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_C",
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "conflict_copy",
+          "path": "notes/a.md",
+          "to": "notes/a (冲突 2026-11-22 100000 pc).md"
+        }
+      ]
+    },
+    {
+      "name": "row13_no_base_both_created_identical",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_B",
+          "etag": "\"e2\""
+        }
+      },
+      "expect_actions": []
+    },
+    {
+      "name": "row14_local_renamed_by_sha",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/old.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/new.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/old.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "move",
+          "path": "notes/new.md",
+          "from": "notes/old.md"
+        }
+      ]
+    },
+    {
+      "name": "row15_remote_renamed",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/old.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/old.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/renamed.md": {
+          "sha256": "H_A",
+          "etag": "\"e7\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "rename_local",
+          "path": "notes/renamed.md",
+          "from": "notes/old.md"
+        }
+      ]
+    },
+    {
+      "name": "row16_pending_move_event",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/new.md",
+          "sha256": "H_A",
+          "pending_move": {
+            "from": "notes/old.md"
+          }
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/new.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/old.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "move",
+          "path": "notes/new.md",
+          "from": "notes/old.md"
+        }
+      ]
+    },
+    {
+      "name": "row17_both_renamed_same_content",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/b.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/c.md": {
+          "sha256": "H_A",
+          "etag": "\"e7\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "rename_local",
+          "path": "notes/c.md",
+          "from": "notes/b.md"
+        }
+      ]
+    },
+    {
+      "name": "row17_both_renamed_different_content",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/b.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/c.md": {
+          "sha256": "H_C",
+          "etag": "\"e7\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "upload",
+          "path": "notes/b.md"
+        },
+        {
+          "op": "download",
+          "path": "notes/c.md"
+        },
+        {
+          "op": "drop_baseline",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "mixed_round_all_kinds",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/keep.md",
+          "sha256": "H_K",
+          "etag": "\"k1\""
+        },
+        {
+          "path": "notes/local-edit.md",
+          "sha256": "H_1",
+          "etag": "\"l1\""
+        },
+        {
+          "path": "notes/remote-edit.md",
+          "sha256": "H_2",
+          "etag": "\"r1\""
+        },
+        {
+          "path": "notes/gone-remote.md",
+          "sha256": "H_3",
+          "etag": "\"g1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/keep.md": {
+          "sha256": "H_K"
+        },
+        "notes/local-edit.md": {
+          "sha256": "H_1X"
+        },
+        "notes/remote-edit.md": {
+          "sha256": "H_2"
+        },
+        "notes/gone-remote.md": {
+          "sha256": "H_3"
+        },
+        "notes/brand-new.md": {
+          "sha256": "H_N"
+        }
+      },
+      "remote": {
+        "notes/keep.md": {
+          "sha256": "H_K",
+          "etag": "\"k1\""
+        },
+        "notes/local-edit.md": {
+          "sha256": "H_1",
+          "etag": "\"l1\""
+        },
+        "notes/remote-edit.md": {
+          "sha256": "H_2X",
+          "etag": "\"r2\""
+        },
+        "notes/other-phone.md": {
+          "sha256": "H_P",
+          "etag": "\"p1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "upload",
+          "path": "notes/brand-new.md"
+        },
+        {
+          "op": "upload",
+          "path": "notes/local-edit.md"
+        },
+        {
+          "op": "download",
+          "path": "notes/other-phone.md"
+        },
+        {
+          "op": "download",
+          "path": "notes/remote-edit.md"
+        },
+        {
+          "op": "delete_local",
+          "path": "notes/gone-remote.md"
+        }
+      ]
+    },
+    {
+      "name": "remote_delete_local_edit_preserves_edit",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_NEW"
+        }
+      },
+      "remote": {},
+      "expect_actions": [
+        {
+          "op": "upload",
+          "path": "notes/a.md"
+        }
+      ]
+    },
+    {
+      "name": "incomplete_remote_does_not_resurrect_or_delete",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": true,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/a.md": {
+          "sha256": "H_NEW"
+        }
+      },
+      "remote": {},
+      "expect_actions": []
+    }
+  ]
+}

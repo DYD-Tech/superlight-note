@@ -1,0 +1,539 @@
+{
+  "version": 1,
+  "decisions": [
+    {
+      "name": "empty",
+      "op": null,
+      "base": null,
+      "local": null,
+      "remote": null,
+      "expected": "idle",
+      "complete": true
+    },
+    {
+      "name": "first-copy",
+      "op": "upload",
+      "base": null,
+      "local": "A",
+      "remote": null,
+      "expected": "create_only",
+      "complete": true
+    },
+    {
+      "name": "first-pull",
+      "op": "download",
+      "base": null,
+      "local": null,
+      "remote": "A",
+      "expected": "download",
+      "complete": true
+    },
+    {
+      "name": "first-identical",
+      "op": null,
+      "base": null,
+      "local": "A",
+      "remote": "A",
+      "expected": "matched",
+      "complete": true
+    },
+    {
+      "name": "first-distinct",
+      "op": "conflict_copy",
+      "base": null,
+      "local": "A",
+      "remote": "B",
+      "expected": "conflict",
+      "complete": true
+    },
+    {
+      "name": "same",
+      "op": null,
+      "base": "A",
+      "local": "A",
+      "remote": "A",
+      "expected": "matched",
+      "complete": true
+    },
+    {
+      "name": "local-edit",
+      "op": "upload",
+      "base": "A",
+      "local": "B",
+      "remote": "A",
+      "expected": "stage_only",
+      "complete": true
+    },
+    {
+      "name": "remote-edit",
+      "op": "download",
+      "base": "A",
+      "local": "A",
+      "remote": "B",
+      "expected": "download",
+      "complete": true
+    },
+    {
+      "name": "converged",
+      "op": null,
+      "base": "A",
+      "local": "B",
+      "remote": "B",
+      "expected": "matched",
+      "complete": true
+    },
+    {
+      "name": "both-edit",
+      "op": "conflict_copy",
+      "base": "A",
+      "local": "B",
+      "remote": "C",
+      "expected": "conflict",
+      "complete": true
+    },
+    {
+      "name": "gone",
+      "op": "drop_baseline",
+      "base": "A",
+      "local": null,
+      "remote": null,
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "untracked-loss",
+      "op": null,
+      "base": "A",
+      "local": null,
+      "remote": "A",
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "delete-remote",
+      "op": "delete_remote",
+      "base": "A",
+      "local": null,
+      "remote": "A",
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "delete-local",
+      "op": "delete_local",
+      "base": "A",
+      "local": "A",
+      "remote": null,
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "delete-edit",
+      "op": "download",
+      "base": "A",
+      "local": null,
+      "remote": "B",
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "edit-delete",
+      "op": "upload",
+      "base": "A",
+      "local": "B",
+      "remote": null,
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "rename",
+      "op": "move",
+      "base": null,
+      "local": "A",
+      "remote": null,
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "rename-local",
+      "op": "rename_local",
+      "base": null,
+      "local": null,
+      "remote": "A",
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "fuse",
+      "op": "abort_deletes",
+      "base": null,
+      "local": null,
+      "remote": null,
+      "expected": "incomplete",
+      "complete": true
+    },
+    {
+      "name": "scan-cut",
+      "op": "upload",
+      "base": null,
+      "local": "A",
+      "remote": null,
+      "expected": "incomplete",
+      "complete": false
+    },
+    {
+      "name": "missing-digest",
+      "op": "download",
+      "base": "A",
+      "local": "A",
+      "remote": "",
+      "expected": "need_content",
+      "complete": true
+    },
+    {
+      "name": "empty-md",
+      "op": "upload",
+      "base": null,
+      "local": "EMPTY_FILE",
+      "remote": null,
+      "expected": "create_only",
+      "complete": true
+    },
+    {
+      "name": "unknown-ancestor",
+      "op": null,
+      "base": "",
+      "local": "A",
+      "remote": "A",
+      "expected": "need_content",
+      "complete": true
+    },
+    {
+      "name": "stale-move",
+      "op": "move",
+      "base": "A",
+      "local": "A",
+      "remote": "B",
+      "expected": "review",
+      "complete": true
+    },
+    {
+      "name": "md-zero-byte",
+      "base": null,
+      "local": "",
+      "remote": null,
+      "op": null,
+      "complete": true,
+      "expected": "create_only",
+      "markdown": true
+    },
+    {
+      "name": "md-bom",
+      "base": "# 计划\n正文 📝\n",
+      "local": "﻿# 计划\n正文 📝\n",
+      "remote": "# 计划\n正文 📝\n",
+      "op": null,
+      "complete": true,
+      "expected": "stage_only",
+      "markdown": true
+    },
+    {
+      "name": "md-crlf",
+      "base": "# 计划\n正文 📝\n",
+      "local": "# 计划\n正文 📝\n",
+      "remote": "# 计划\r\n正文 📝\r\n",
+      "op": null,
+      "complete": true,
+      "expected": "download",
+      "markdown": true
+    },
+    {
+      "name": "md-diverged",
+      "base": "# 计划\n正文 📝\n",
+      "local": "# 计划\n正文 📝\n手机修改\n",
+      "remote": "# 计划\n正文 📝\n电脑修改\n",
+      "op": null,
+      "complete": true,
+      "expected": "conflict",
+      "markdown": true
+    },
+    {
+      "name": "md-same-edit",
+      "base": "# 计划\n正文 📝\n",
+      "local": "# 计划\n正文 📝\n手机修改\n",
+      "remote": "# 计划\n正文 📝\n手机修改\n",
+      "op": null,
+      "complete": true,
+      "expected": "matched",
+      "markdown": true
+    },
+    {
+      "name": "md-delete-edit",
+      "base": "# 计划\n正文 📝\n",
+      "local": null,
+      "remote": "# 计划\n正文 📝\n电脑修改\n",
+      "op": null,
+      "complete": true,
+      "expected": "review",
+      "markdown": true
+    }
+  ],
+  "steps": [
+    {
+      "state": "queued",
+      "event": "start",
+      "expected": "staging",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "staging",
+      "event": "snapshot_ok",
+      "expected": "staged",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "staging",
+      "event": "snapshot_ok",
+      "expected": "staging",
+      "observed": "X",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "staged",
+      "event": "dispatch",
+      "expected": "sending",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "sending",
+      "event": "receipt",
+      "expected": "verifying",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "verifying",
+      "event": "readback_ok",
+      "expected": "verified",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "verifying",
+      "event": "readback_ok",
+      "expected": "conflict",
+      "observed": "X",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "verifying",
+      "event": "readback_ok",
+      "expected": "uncertain",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "sending",
+      "event": "timeout",
+      "expected": "uncertain",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "uncertain",
+      "event": "resume",
+      "expected": "uncertain",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "uncertain",
+      "event": "dispatch",
+      "expected": "uncertain",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "uncertain",
+      "event": "readback_ok",
+      "expected": "verified",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "uncertain",
+      "event": "readback_ok",
+      "expected": "conflict",
+      "observed": "X",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "queued",
+      "event": "receipt",
+      "expected": "queued",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "staging",
+      "event": "pause",
+      "expected": "paused",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "paused",
+      "event": "resume",
+      "expected": "queued",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "sending",
+      "event": "pause",
+      "expected": "uncertain",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "verifying",
+      "event": "timeout",
+      "expected": "uncertain",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "staged",
+      "event": "readback_ok",
+      "expected": "staged",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "verified",
+      "event": "timeout",
+      "expected": "verified",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "conflict",
+      "event": "resume",
+      "expected": "conflict",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "staged",
+      "event": "diverged",
+      "expected": "conflict",
+      "observed": null,
+      "plan": "create_only",
+      "stale": null
+    },
+    {
+      "state": "queued",
+      "event": "start",
+      "expected": "staging",
+      "observed": null,
+      "plan": "stage_only",
+      "stale": null
+    },
+    {
+      "state": "staged",
+      "event": "dispatch",
+      "expected": "staged",
+      "observed": null,
+      "plan": "stage_only",
+      "stale": null
+    },
+    {
+      "state": "queued",
+      "event": "start",
+      "expected": "queued",
+      "observed": null,
+      "plan": "review",
+      "stale": null
+    },
+    {
+      "state": "uncertain",
+      "event": "readback_ok",
+      "expected": "uncertain",
+      "observed": "H",
+      "plan": "stage_only",
+      "stale": null
+    },
+    {
+      "state": "verifying",
+      "event": "readback_ok",
+      "expected": "verifying",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": "binding"
+    },
+    {
+      "state": "verifying",
+      "event": "readback_ok",
+      "expected": "verifying",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": "operation"
+    },
+    {
+      "state": "verifying",
+      "event": "readback_ok",
+      "expected": "verifying",
+      "observed": "H",
+      "plan": "create_only",
+      "stale": "edit"
+    }
+  ],
+  "rounds": {
+    "row01_all_same": "matched",
+    "row02_local_modified": "stage_only",
+    "row03_remote_modified": "download",
+    "row03_remote_changed_etag_only": "need_content",
+    "row04_both_modified": "conflict",
+    "row04_both_modified_same_content": "matched",
+    "row05_local_deleted_l2": "review",
+    "row05_local_deleted_l1_blocked": "review",
+    "row06_delete_meets_remote_edit": "review",
+    "row07_both_gone": "review",
+    "row08_local_missing_no_tombstone": "review",
+    "row09_remote_deleted_l2": "review",
+    "row09_remote_deleted_l1_blocked": "review",
+    "row10_remote_listing_truncated": "incomplete",
+    "row11_no_base_local_only": "create_only",
+    "row12_no_base_remote_only": "download",
+    "row13_no_base_both_created": "conflict",
+    "row13_no_base_both_created_identical": "matched",
+    "row14_local_renamed_by_sha": "review",
+    "row15_remote_renamed": "review",
+    "row16_pending_move_event": "review",
+    "row17_both_renamed_same_content": "review"
+  }
+}

@@ -1,3 +1,4 @@
+import { offerImport } from './import-panel';
 import './style.css';
 import './preview.css';
 import { loadPuter, type Puter } from './puter';
@@ -11,17 +12,21 @@ const connect = button('#connect'),
   status = $('#status'),
   results = $('#results'),
   select = $<HTMLSelectElement>('select');
-const title = t('笔记迁移预览', 'Note migration preview');
+const route = new URLSearchParams(location.search);
+const first = document.getElementById('preview')?.hasAttribute('data-first-sync') === true;
+const device = first && route.get('host') !== 'browser' && route.get('local') === 'device';
+const ticket = first && route.get('host') === 'browser' && /^[a-f0-9-]{36}$/.test(location.hash.slice(1)) ? location.hash.slice(1) : '';
+const title = first ? t('笔记同步', 'Note sync') : t('笔记迁移预览', 'Note migration preview');
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
 document.title = $('h1').textContent = title;
 $('header strong').textContent = t('极轻笔记', 'Superlight Note');
 $('#intro').textContent = t(
-  '查看 Puter 中的原有笔记，比较新版本库。这里只读，不会迁移、删除或切换同步方式。',
-  'Compare your original Puter notes with a versioned library. This preview never transfers or deletes notes or changes sync settings.',
+  '先比较原有笔记和目标库。预览只读，备份核验并确认后才会迁移。',
+  'Preview changes without writing. Import starts only after you verify a backup and confirm.',
 );
 $('#hint').textContent = t(
-  '可选。本地文件只在此设备比较，不上传。单选或多选文件时按文件名比较，选择文件夹可保留层级。',
-  'Optional. Files stay on this device. Choose a folder to compare relative paths, or select files to compare by name.',
+  '可选。预览不会上传。确认迁移后，选中的文件也会写入 Puter。选择文件夹可保留目录层级。',
+  'Optional. Preview stays local. Confirming an import also uploads selected files to Puter. Choose a folder to keep its structure.',
 );
 $('#target span').textContent = t('目标库', 'Destination');
 $('#file').textContent = t('选文件', 'Files');
@@ -29,6 +34,14 @@ $('#folder').textContent = t('选文件夹', 'Folder');
 $('#folder').hidden =
   !('webkitdirectory' in $('#directory')) || /Android|iPhone|iPad/.test(navigator.userAgent);
 const close = button('#close');
+if (first) {
+  $('#intro').textContent = t('首次同步预览 · 只比较已保存的内容，不会改动笔记或现有同步设置。','First sync preview · Compare saved files without changing notes or sync settings.');
+  $('#hint').textContent = device
+    ? t('比较此站点的本地笔记与 Puter 的 notes/。','Compare this site’s local notes with Puter notes/.')
+    : t('选择本地 Markdown 文件进行比较。未选择时仅列出云端内容。单选文件按文件名比较。','Select Markdown files to compare, or list cloud files only. Individual files match by name.');
+  if (ticket) $('#hint').textContent = t('将云端文件名和内容摘要交给本机笔记比较，不传送正文。','Compare cloud names and digests in the local notes app. No note text is sent to it.');
+  if (device || ticket) { button('#file').hidden = true; button('#folder').hidden = true; }
+}
 close.hidden = window.parent === window && !window.opener;
 close.setAttribute('aria-label', t('关闭', 'Close'));
 close.onclick = () => {
@@ -105,7 +118,10 @@ let sdk: Puter | undefined,
   active: AbortController | undefined,
   files: File[] = [],
   owner = '';
+let dispose: (() => void) | undefined;
 function clear() {
+  dispose?.();
+  dispose = undefined;
   results.replaceChildren();
   status.textContent = '';
 }
@@ -119,7 +135,7 @@ function selected() {
   clear();
   $('#chosen').textContent = files.length
     ? t('已选 ' + files.length + ' 项', files.length + ' selected')
-    : t('本地笔记', 'Local notes');
+    : ticket ? 'Puter · notes/' : device ? t('站点本地笔记','On this site') : t('本地笔记', 'Local notes');
 }
 for (const [trigger, input] of [
   ['#file', '#files'],
@@ -148,6 +164,7 @@ function cancel() {
 }
 function reset() {
   owner = '';
+  scan.hidden = true;
   files = [];
   selected();
   select.replaceChildren();
@@ -155,7 +172,7 @@ function reset() {
   $('#account').textContent = 'Puter';
   connect.textContent = t('连接 Puter', 'Connect Puter');
 }
-async function run(authorize: boolean) {
+async function run(authorize: boolean, gesture = false) {
   clear();
   const control = new AbortController();
   active = control;
@@ -165,10 +182,11 @@ async function run(authorize: boolean) {
       const loaded = await loadPuter();
       control.signal.throwIfAborted();
       sdk = loaded;
-      if (!sdk.auth.isSignedIn()) return;
+      if (!sdk.auth.isSignedIn() && !gesture) return;
     }
     if (!sdk.auth.isSignedIn()) {
       if (!authorize) throw Error('identity');
+      if (!gesture) return;
       await sdk.auth.signIn();
       control.signal.throwIfAborted();
     }
@@ -179,7 +197,7 @@ async function run(authorize: boolean) {
     control.signal.throwIfAborted();
     if (owner && key !== owner) throw Error('identity');
     if (authorize) {
-      const ids = await api.vaults();
+      const ids = first ? [] : await api.vaults();
       control.signal.throwIfAborted();
       owner = key;
       $('#account').textContent = name;
@@ -189,18 +207,69 @@ async function run(authorize: boolean) {
       if (ids.length > 1) select.prepend(new Option(t('请选择版本库', 'Select library'), ''));
       if (ids.length > 1) select.selectedIndex = 0;
       $('#target').hidden = !ids.length;
-      status.textContent = ids.length
+      status.textContent = first ? 'Puter · notes/' : ids.length
         ? ''
         : t('尚无版本库，将按空库预览。', 'No versioned library. Comparing against an empty library.');
     } else {
+      if (first) {
+        if (ticket) {
+          const rows = await api.firstPreview([]);
+          const user = await sdk.auth.getUser() as {uuid?:string};
+          if (!user.uuid || user.uuid !== owner) throw Error('identity');
+          const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode([sdk.appID,owner,'notes/'].join('\n')));
+          const account = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+          const channel = window as unknown as {NoteDigest?: {postMessage:(s:string)=>void},chrome?:{webview?:{postMessage:(s:string)=>void}}};
+          const port = channel.NoteDigest ?? channel.chrome?.webview;
+          if (!port || rows.length > 10000) throw Error('incomplete');
+          const data = encodeURIComponent(JSON.stringify([name,rows.map(r=>[r.path,r.hash,r.issue || ''])]));
+          if(data.length>4000000) throw Error('budget');
+          control.signal.throwIfAborted();
+          port.postMessage('note-digest:'+ticket+':'+account+':'+data);
+          status.textContent = t('请返回笔记查看比较结果。','Return to notes to review the comparison.');
+          return;
+        }
+        const {compareFirst, deviceFiles} = await import('./note-sync/first-preview');
+        const local = device ? await deviceFiles(control.signal) : files;
+        control.signal.throwIfAborted();
+        const report = compareFirst(await api.firstPreview(local), device);
+        control.signal.throwIfAborted();
+        const labels = {
+          review: t('需检查','Review'), conflict: t('同名异文','Conflicts'),
+          upload: t('仅本地 · 可上传','Local only · Upload'),
+          download: t('仅云端 · 可下载','Cloud only · Download'),
+          same: t('内容一致','Identical'), cloud: t('云端 · 未与完整本地库比较','Cloud · Partial comparison')
+        };
+        for (const key of Object.keys(report) as (keyof typeof report)[]) {
+          const paths = report[key];
+          if (!paths.length) continue;
+          const detail = document.createElement('details'), summary = document.createElement('summary');
+          summary.textContent = labels[key] + ' · ' + paths.length;
+          detail.append(summary);
+          detail.ontoggle = () => {
+            detail.querySelector('pre')?.remove();
+            if (detail.open) {
+              const list = document.createElement('pre');
+              list.textContent = paths.join('\n');
+              detail.append(list);
+            }
+          };
+          results.append(detail);
+        }
+        status.textContent = results.childElementCount ? t('预览完成 · 未写入','Preview complete · No writes') : t('未找到笔记','No notes found');
+        return;
+      }
       if (select.options.length && !select.value) throw Error('choose');
       const rows = await api.preview(select.value, files);
       control.signal.throwIfAborted();
       const digest = await manifestDigest(rows);
       control.signal.throwIfAborted();
       render(rows, digest);
+      dispose = offerImport(results, rows, sdk, owner, select.value, files, t, (locked) => {
+        for (const el of [connect, select, button('#clear'), button('#file'), button('#folder'), scan])
+          el.disabled = locked;
+      });
       status.textContent = rows.length
-        ? t('只读 · ' + rows.length + ' 项', 'Read only · ' + rows.length)
+        ? t('预览 · ' + rows.length + ' 项', 'Preview · ' + rows.length)
         : t('未找到笔记', 'No notes found');
     }
   } catch (e) {
@@ -243,7 +312,7 @@ async function run(authorize: boolean) {
     }
   }
 }
-connect.onclick = () => void run(true);
+connect.onclick = () => void run(true, true);
 scan.onclick = () => (active ? cancel() : void run(false));
 window.addEventListener('pagehide', () => {
   cancel();
@@ -253,4 +322,18 @@ window.addEventListener('pagehide', () => {
 reset();
 busy(false);
 if (parent !== window) parent.postMessage('note-preview-ready', 'https://app.superlight');
-void run(true);
+if (first && route.get('host') !== 'browser') {
+  const field = document.createElement('label'), target = document.createElement('select');
+  field.append(t('预览目标','Preview target'), target);
+  target.add(new Option(t('关闭','Off'), 'off'));
+  target.add(new Option('Puter', 'puter'));
+  const section = $('section');
+  section.before(field);
+  section.hidden = true;
+  target.onchange = () => {
+    cancel();
+    reset();
+    section.hidden = target.value !== 'puter';
+    if (!section.hidden) void run(true);
+  };
+} else void run(true);

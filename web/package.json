@@ -16,5 +16,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "wrangler": "^4.171.0"
+  },
+  "dependencies": {
+    "fflate": "0.8.2"
   }
 }

@@ -11,7 +11,7 @@ export interface Dialogs {
     kind: 'note' | 'folder',
     submit: (name: string) => Promise<{ ok: true } | { ok: false; message: string }>,
   ): void;
-  ask(title: string, text: string, confirmLabel: string, action: () => void): void;
+  ask(title: string, text: string, confirmLabel: string, action: () => void, danger?: boolean): void;
 }
 
 export function mountDialogs(session: NotesSession): Dialogs {
@@ -24,6 +24,25 @@ export function mountDialogs(session: NotesSession): Dialogs {
   let folderDir = '';
   let renameSubmit: ((name: string) => Promise<{ ok: true } | { ok: false; message: string }>) | null =
     null;
+
+  for (const id of ['leave-editor-dialog', 'ask-dialog', 'new-folder-dialog', 'rename-dialog']) {
+    const dialog = byId<HTMLDialogElement>(id);
+    let pressedOutside = false;
+    const isBackdrop = (event: MouseEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      return event.target === dialog && (event.clientX < rect.left || event.clientX >= rect.right
+        || event.clientY < rect.top || event.clientY >= rect.bottom);
+    };
+    dialog.addEventListener('pointerdown', (event) => { pressedOutside = isBackdrop(event); });
+    dialog.addEventListener('click', (event) => {
+      if (pressedOutside && isBackdrop(event)) dialog.close();
+      pressedOutside = false;
+    });
+    dialog.addEventListener('close', () => {
+      pressedOutside = false;
+      if (id === 'ask-dialog' && !dialog.open) askAction = null;
+    });
+  }
 
   function confirmLeaveEditor(action: () => void): void {
     if (leaveDialog.open) return;
@@ -58,12 +77,14 @@ export function mountDialogs(session: NotesSession): Dialogs {
     }
   });
 
-  function openAsk(title: string, text: string, confirmLabel: string, action: () => void): void {
+  function openAsk(title: string, text: string, confirmLabel: string, action: () => void, danger = false): void {
     byId('ask-title').textContent = title;
     const body = byId('ask-text');
     body.textContent = text;
     body.hidden = !text;
-    byId('ask-ok').textContent = confirmLabel;
+    const confirm = byId('ask-ok');
+    confirm.textContent = confirmLabel;
+    confirm.classList.toggle('danger', danger);
     askAction = action;
     byId<HTMLDialogElement>('ask-dialog').showModal();
   }
@@ -93,6 +114,7 @@ export function mountDialogs(session: NotesSession): Dialogs {
     const error = byId('new-folder-error');
     input.value = '';
     error.textContent = '';
+    input.removeAttribute('aria-invalid');
     delete error.dataset.kind;
     dialog.showModal();
     input.focus();
@@ -121,10 +143,13 @@ export function mountDialogs(session: NotesSession): Dialogs {
 
   async function submitNewFolder(): Promise<void> {
     const error = byId('new-folder-error');
-    const name = byId<HTMLInputElement>('new-folder-name').value;
+    const input = byId<HTMLInputElement>('new-folder-name');
+    const name = input.value;
+    input.removeAttribute('aria-invalid');
     error.dataset.kind = 'error';
     const result = await session.createFolder(name, folderDir);
     if (!result.ok) {
+      input.setAttribute('aria-invalid', 'true');
       error.textContent = result.message;
       return;
     }
@@ -144,6 +169,7 @@ export function mountDialogs(session: NotesSession): Dialogs {
     input.value = currentName;
     input.placeholder = kind === 'note' ? t('noteName') : t('folderName');
     error.textContent = '';
+    input.removeAttribute('aria-invalid');
     delete error.dataset.kind;
     byId<HTMLDialogElement>('rename-dialog').showModal();
     input.focus();
@@ -152,12 +178,15 @@ export function mountDialogs(session: NotesSession): Dialogs {
 
   async function submitRename(): Promise<void> {
     const error = byId('rename-error');
-    const name = byId<HTMLInputElement>('rename-name').value;
+    const input = byId<HTMLInputElement>('rename-name');
+    const name = input.value;
+    input.removeAttribute('aria-invalid');
     error.dataset.kind = 'error';
     const submit = renameSubmit;
     if (!submit) return;
     const result = await submit(name);
     if (!result.ok) {
+      input.setAttribute('aria-invalid', 'true');
       error.textContent = result.message;
       return;
     }

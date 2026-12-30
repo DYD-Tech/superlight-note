@@ -594,51 +594,8 @@ summary:focus-visible {
 .tree-menu {
   position: fixed;
   z-index: 40;
-  min-width: 168px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  /* 浅色用页面白 --bg（#ffffff），从灰侧栏上抬出来；深色用 --card 做略亮的表面。 */
-  background: var(--bg);
-  box-shadow: var(--float-shadow);
 }
 
-@media (prefers-color-scheme: dark) {
-  .tree-menu {
-    background: var(--card);
-  }
-}
-
-.tree-menu button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  padding: 5px 8px;
-  cursor: pointer;
-}
-
-.tree-menu button:hover,
-.tree-menu button:focus-visible {
-  background: var(--hover);
-  outline: none;
-}
-
-.tree-menu button.danger {
-  color: var(--error);
-}
-
-.tree-menu hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: 4px 0;
-}
 
 .chk {
   flex: 0 0 auto;
@@ -668,7 +625,7 @@ summary:focus-visible {
   display: block;
 }
 
-.tree-menu button:disabled {
+.tree-menu:not(.note-panel) button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -887,10 +844,6 @@ summary:focus-visible {
   gap: 4px;
   width: max-content;
   padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card);
-  box-shadow: var(--card-shadow);
 }
 
 /* ---------- 编辑画布（一个视图：原地渲染、原地改） ---------- */
@@ -1401,72 +1354,6 @@ summary:focus-visible {
   display: none;
 }
 
-/* ---------- 新建对话框 ---------- */
-
-/* 对话框是本站自创的件，取值就近用两份权威里的弹层：三层影自带 1px 描边（R:2820-2824）。 */
-.dlg {
-  width: min(380px, calc(100vw - 32px));
-  padding: 20px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  box-shadow: var(--pop-shadow);
-}
-
-.dlg::backdrop {
-  background: rgba(15, 15, 15, 0.35);
-}
-
-@media (prefers-color-scheme: dark) {
-  .dlg::backdrop {
-    background: rgba(0, 0, 0, 0.6);
-  }
-}
-
-.dlg h2 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-/* 输入框按参考仓的登录框：radius 6px、padding 10px 12px、1px 边框（I:537-541）。 */
-.dlg input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  outline: none;
-}
-
-.dlg input:focus {
-  border-color: var(--accent);
-  outline: 2px solid var(--accent-soft);
-}
-
-.dlg .status {
-  margin: 8px 0 0;
-}
-
-.ask-text {
-  margin: 0;
-  color: var(--ink-strong);
-  font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.dlg-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
-}
-
 /* ---------- 触摸 ---------- */
 
 /* 外壳的文字和按钮不该被长按选中（长按在手机上等于选词，会把整栏列表刷蓝）。 */
@@ -1540,10 +1427,6 @@ button {
     min-height: 36px;
   }
 
-  .dlg input {
-    /* 输入框字号不足 16px 时，安卓聚焦会把整页放大一档；高度由内缩撑，不再钉死。 */
-    font-size: 16px;
-  }
 }
 
 /* ---------- 窄屏：换手机导航壳，编辑页仍是同一份 ---------- */
@@ -1604,7 +1487,6 @@ button {
     bottom: calc(100% + 4px);
     width: auto;
     justify-content: center;
-    box-shadow: var(--float-shadow);
   }
 
   /* 栏贴在底部会盖住正文最后一行：打开了笔记才给整页留出它的高度（含键盘顶起的那段）。 */

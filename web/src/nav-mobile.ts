@@ -1,3 +1,4 @@
+import { bindLongPress, bindMenuHover } from './note-long-press';
 import { byId } from './dom';
 import { t } from './i18n';
 import { compareNoteNames } from './note-sort';
@@ -40,13 +41,13 @@ export function mountMobileNav(
   libraryAction: LibraryAction = (action) => action,
 ): MobileNav {
   let cwd = '';
+  let libraryId = session.localLibraryId;
   let wasPreview = session.previewing;
   let searching = false;
   let searchQuery = '';
   let selecting = false;
   const selected = new Set<string>();
   let listOpen = true;
-  let suppressClickUntil = 0;
   let sheetCleanup: (() => void) | null = null;
   const surface = new Set<() => void>();
   const live = byId('sync-live');
@@ -55,6 +56,7 @@ export function mountMobileNav(
   const sheetMark = byId('list-sheet-mark');
   const sheetTitle = byId('list-sheet-title');
   const sheetActions = byId('list-sheet-actions');
+  bindMenuHover(sheetActions);
 
   const nav: MobileNav = {
     get listOpen() {
@@ -178,7 +180,7 @@ export function mountMobileNav(
   function askMultiDelete(): void {
     if (selected.size === 0) return;
     const rels = [...selected];
-    dialogs.ask(t('deleteN', { n: rels.length }), t('deleteFolderHint'), t('delete'), () => void runDelete(rels));
+    dialogs.ask(t('deleteN', { n: rels.length }), t('deleteFolderHint'), t('delete'), () => void runDelete(rels), true);
   }
 
   async function runDelete(rels: string[]): Promise<void> {
@@ -237,7 +239,11 @@ export function mountMobileNav(
   }
 
   function render(): void {
-    if (wasPreview && !session.previewing) {
+    if (libraryId !== session.localLibraryId || (wasPreview && !session.previewing)) {
+      libraryId = session.localLibraryId;
+      selected.clear();
+      selecting = false;
+      closeSheet();
       cwd = '';
       searching = false;
       searchQuery = '';
@@ -318,14 +324,12 @@ export function mountMobileNav(
       button.setAttribute('aria-pressed', selected.has(folder.rel) ? 'true' : 'false');
       button.append(checkBox(), copy(folder.name, folderCaption(folder.rel, items)));
       button.addEventListener('click', () => {
-        if (Date.now() < suppressClickUntil) return;
         toggleSelected(folder.rel);
       });
       return button;
     }
     button.append(mark(FOLDER_ICON, 'folder'), copy(folder.name, folderCaption(folder.rel, items)), chevron());
     button.addEventListener('click', () => {
-      if (Date.now() < suppressClickUntil) return;
       cwd = folder.rel;
       paintChrome();
       render();
@@ -342,14 +346,12 @@ export function mountMobileNav(
       button.setAttribute('aria-pressed', selected.has(file.rel) ? 'true' : 'false');
       button.append(checkBox(), copy(displayName(file.name)));
       button.addEventListener('click', () => {
-        if (Date.now() < suppressClickUntil) return;
         toggleSelected(file.rel);
       });
       return button;
     }
     button.append(mark(NOTE_ICON, 'note'), copy(displayName(file.name)));
     button.addEventListener('click', () => {
-      if (Date.now() < suppressClickUntil) return;
       void session.open(file.rel);
     });
     bindLongPress(button, () => showItemSheet(file));
@@ -393,36 +395,6 @@ export function mountMobileNav(
     return span;
   }
 
-  function bindLongPress(el: HTMLElement, cb: () => void): void {
-    let timer = 0;
-    let ox = 0;
-    let oy = 0;
-    const clear = () => {
-      if (timer) {
-        window.clearTimeout(timer);
-        timer = 0;
-      }
-    };
-    el.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 && event.pointerType === 'mouse') return;
-      ox = event.clientX;
-      oy = event.clientY;
-      clear();
-      timer = window.setTimeout(() => {
-        timer = 0;
-        suppressClickUntil = Date.now() + 800;
-        cb();
-      }, 500);
-    });
-    el.addEventListener('pointermove', (event) => {
-      if (!timer) return;
-      if (Math.abs(event.clientX - ox) > 8 || Math.abs(event.clientY - oy) > 8) clear();
-    });
-    el.addEventListener('pointerup', clear);
-    el.addEventListener('pointercancel', clear);
-    el.addEventListener('lostpointercapture', clear);
-  }
-
   function closeSheet(): void {
     if (sheetCleanup) {
       sheetCleanup();
@@ -458,6 +430,10 @@ export function mountMobileNav(
       });
       sheetActions.append(button);
     }
+    revealSheet();
+  }
+
+  function revealSheet(restore?: () => void): void {
     sheet.hidden = false;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -466,36 +442,53 @@ export function mountMobileNav(
       }
     };
     document.addEventListener('keydown', onKey);
-    sheetCleanup = () => document.removeEventListener('keydown', onKey);
+    sheetCleanup = () => {
+      document.removeEventListener('keydown', onKey);
+      restore?.();
+    };
   }
 
   function showJumpSheet(): void {
     const parts = cwd.split('/').filter(Boolean);
     if (parts.length === 0) return;
-    const rows = [
-      {
-        label: t('notes'),
-        icon: FOLDER_ICON,
-        action: () => {
-          cwd = '';
-          paintChrome();
-          render();
-        },
-      },
-      ...parts.slice(0, -1).map((name, index) => {
-        const rel = parts.slice(0, index + 1).join('/');
-        return {
-          label: name,
-          icon: FOLDER_ICON,
-          action: () => {
-            cwd = rel;
-            paintChrome();
-            render();
-          },
-        };
-      }),
-    ];
-    openSheet(t('jumpTo'), 'folder', rows);
+    closeSheet();
+    const menu = sheet.querySelector('.list-sheet-card')!;
+    const picker = document.createElement('div');
+    picker.className = 'note-panel note-dialog note-picker';
+    picker.setAttribute('role', 'dialog');
+    picker.setAttribute('aria-modal', 'true');
+    picker.setAttribute('aria-labelledby', 'jump-title');
+    picker.innerHTML = `
+      <div class="picker-head">
+        <button type="button" class="ibtn picker-cancel" aria-label="${t('close')}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+        </button>
+        <div class="picker-title" id="jump-title">${t('jumpTo')}</div>
+      </div>
+      <div class="picker-hero">
+        <span class="mIco">${FOLDER_ICON}</span>
+        <div class="mCol"><div class="mName"></div><div class="mSub">${t('currentLocation')}</div></div>
+      </div>
+      <div class="mDivider"></div><div class="picker-list"></div>`;
+    picker.querySelector('.mName')!.textContent = parts[parts.length - 1];
+    picker.querySelector('.picker-cancel')!.addEventListener('click', closeSheet);
+    const list = picker.querySelector('.picker-list')!;
+    [t('notes'), ...parts.slice(0, -1)].forEach((name, depth) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'mvRow';
+      row.innerHTML = `<span class="mvIco">${FOLDER_ICON}</span><span class="mvName"></span><span class="mvChev">${CHEVRON_ICON}</span>`;
+      row.querySelector('.mvName')!.textContent = name;
+      row.addEventListener('click', () => {
+        closeSheet();
+        cwd = parts.slice(0, depth).join('/');
+        paintChrome();
+        render();
+      });
+      list.append(row);
+    });
+    menu.replaceWith(picker);
+    revealSheet(() => picker.replaceWith(menu));
   }
 
   function showItemSheet(item: VaultItem): void {
@@ -563,7 +556,7 @@ export function mountMobileNav(
   function askDelete(item: VaultItem): void {
     const title = t('deleteNamed', { name: item.isDir ? item.name : displayName(item.name) });
     const text = item.isDir ? t('deleteFolderHint') : '';
-    dialogs.ask(title, text, t('delete'), () => void runDelete([item.rel]));
+    dialogs.ask(title, text, t('delete'), () => void runDelete([item.rel]), true);
   }
 
   session.subscribe(render, 'nav');

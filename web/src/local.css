@@ -1,0 +1,21 @@
+html[data-local] [data-sync] {
+  display: none !important;
+}
+.local-menu > p {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 6px 12px;
+  margin: 0;
+  white-space: normal;
+  opacity: 0.75;
+}
+.local-menu {
+  overflow-y: auto;
+  max-height: calc(100dvh - 24px);
+}
+html[data-local] #conflict-overwrite {
+  display: none;
+}
+html[data-local] .conflict button {
+  flex-shrink: 0;
+}

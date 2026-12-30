@@ -93,3 +93,10 @@ export class Vault {
     return null;
   }
 }
+
+export type NoteStore = Pick<Vault,'list'|'read'|'stat'|'create'|'mkdir'|'rename'|'delete'> & {
+ readonly local?:boolean
+ readonly external?:boolean
+ readEntry?(rel:string):Promise<{text:string;stat:PuterFSItem;raw:string}>
+ write(rel:string,text:string,expected?:string):Promise<PuterFSItem & {raw?:string}>
+}

@@ -1,0 +1,344 @@
+/* Note popup components, aligned with the browser Window Lab.
+   Desktop rows use mouse density. Centered touch panels keep the 24px safe margin. */
+:root {
+  --note-panel-paper: #fff;
+  --note-panel-ink: #202328;
+  --note-panel-sub: #646b75;
+  --note-panel-rule: #e7e9ed;
+  --touch-card-shadow: 0 12px 32px -10px #26375229, 0 2px 6px #1b2b450b;
+  --note-panel-hover: #f1f3f6;
+  --note-panel-accent: #0765d7;
+  --note-panel-danger: #c73032;
+  --note-panel-field: #e1e6ec;
+  --note-panel-field-hover: #b6c0cd;
+  --note-panel-edge: #121f3515;
+  --note-panel-elevation: 0 16px 38px -12px #26375233, 0 3px 8px #1b2b4510;
+}
+
+:root {
+  --note-panel-shadow: var(--note-panel-elevation), 0 0 0 1px var(--note-panel-edge);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --note-panel-paper: #25272b;
+    --note-panel-ink: #f1f2f4;
+    --note-panel-sub: #b5bcc6;
+    --note-panel-rule: #3d4046;
+    --touch-card-shadow: 0 12px 32px -10px #05081152, 0 2px 6px #00000022;
+    --note-panel-hover: #35383f;
+    --note-panel-accent: #0765d7;
+    --note-panel-danger: #ff8983;
+    --note-panel-field: #464a52;
+    --note-panel-field-hover: #727985;
+    --note-panel-edge: #ffffff21;
+    --note-panel-elevation: 0 16px 40px -10px #06081160, 0 3px 9px #0002;
+  }
+}
+:root[data-theme="dark"] {
+  --note-panel-paper: #25272b;
+  --note-panel-ink: #f1f2f4;
+  --note-panel-sub: #b5bcc6;
+  --note-panel-rule: #3d4046;
+  --touch-card-shadow: 0 12px 32px -10px #05081152, 0 2px 6px #00000022;
+  --note-panel-hover: #35383f;
+  --note-panel-accent: #0765d7;
+  --note-panel-danger: #ff8983;
+  --note-panel-field: #464a52;
+  --note-panel-field-hover: #727985;
+  --note-panel-edge: #ffffff21;
+  --note-panel-elevation: 0 16px 40px -10px #06081160, 0 3px 9px #0002;
+}
+
+.note-panel {
+  --touch-card-width: min(400px, calc(100vw - 48px));
+  border-radius: 16px;
+  box-sizing: border-box;
+  border: 0;
+  background: var(--note-panel-paper);
+  color: var(--note-panel-ink);
+  box-shadow: var(--note-panel-shadow);
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-panel {
+  --note-panel-shadow: var(--touch-card-shadow), 0 0 0 1px var(--note-panel-edge);
+}
+.note-panel :is(button, input) { font-family: inherit; }
+.note-panel button:focus-visible {
+  outline: 2px solid var(--note-panel-accent);
+  outline-offset: -2px;
+}
+
+.note-dialog {
+  --card-width: 380px;
+  --card-safe: 32px;
+  --card-inset: 12px;
+  --card-side: 24px;
+  --card-copy-gap: 6px;
+  --card-copy-line: 22px;
+  --card-field-gap: var(--card-inset);
+  --card-field-bottom: calc(var(--card-inset) + 5px);
+  --card-field-height: 42px;
+  --card-input-size: 15px;
+  --card-action-height: 49px;
+  width: min(var(--card-width), calc(100% - var(--card-safe)));
+  text-align: left;
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  padding: 0;
+}
+.note-dialog:has(.note-dialog-actions > button:nth-child(3)) { --card-width: 440px; }
+dialog.note-dialog { margin: auto; }
+dialog.note-dialog[open], .note-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+dialog.note-dialog::backdrop { background: transparent; }
+.note-panel-mask { background: var(--note-scrim); }
+
+.note-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--card-inset) var(--card-side);
+}
+.note-dialog-body:has(input) { padding-bottom: var(--card-field-bottom); }
+.note-dialog-title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; overflow-wrap: anywhere; }
+.note-dialog-copy { margin: var(--card-copy-gap) 0 0; color: var(--note-panel-sub); font-size: 14px; line-height: var(--card-copy-line); overflow-wrap: anywhere; }
+.note-dialog-title:empty, .note-dialog-copy:empty, .note-dialog-copy[hidden], .note-dialog .status:empty { display: none; }
+
+.note-dialog input[type="text"] {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: var(--card-field-height);
+  margin: var(--card-field-gap) 0 0;
+  padding: 0 12px;
+  font-size: var(--card-input-size);
+  background: var(--note-panel-paper);
+  color: var(--note-panel-ink);
+  border: 1px solid var(--note-panel-field);
+  border-radius: 9px;
+}
+.note-dialog input::placeholder { color: var(--note-panel-sub); }
+@media (hover: hover) {
+  .note-dialog input:enabled:hover { border-color: var(--note-panel-field-hover); }
+}
+.note-dialog input:focus { outline: 2px solid var(--note-panel-accent); outline-offset: -2px; }
+.note-dialog input[aria-invalid="true"] { outline: 2px solid var(--note-panel-danger); outline-offset: -2px; }
+.note-dialog .status, .note-dialog-copy[role="status"] {
+  margin: 6px 0 0;
+  color: var(--note-panel-danger);
+  font-size: 14px;
+  line-height: var(--card-copy-line);
+}
+.note-dialog .status:not([data-kind='error']) { color: var(--note-panel-sub); }
+.note-dialog-body > :first-child:not(.note-dialog-title),
+.note-dialog-title:empty + .note-dialog-copy { margin-top: 0; color: var(--note-panel-ink); }
+.note-dialog-actions {
+  flex: none;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--note-panel-rule);
+}
+.note-panel .note-dialog-actions button {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--card-action-height);
+  padding: 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--note-panel-sub);
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+  cursor: pointer;
+}
+.note-panel .note-dialog-actions button + button { border-left: 1px solid var(--note-panel-rule); }
+.note-panel .note-dialog-actions :is(.primary, .note-primary) { color: var(--note-panel-accent); }
+.note-panel :is(.note-dialog-actions, .note-menu-actions) button.danger,
+.note-panel.note-menu-actions button.danger { color: var(--note-panel-danger); }
+.note-panel .note-dialog-actions button:enabled:hover { background: var(--note-panel-hover); }
+.note-panel .note-dialog-actions button:enabled:active { background: var(--note-panel-rule); }
+.note-panel .note-dialog-actions button:disabled { opacity: .5; cursor: default; }
+
+/* Native hosts retain their platform even in a narrow desktop pane or on a tablet. */
+:root { --note-scrim: rgb(0 0 0 / .24); }
+:root[data-theme="dark"] { --note-scrim: rgb(0 0 0 / .42); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --note-scrim: rgb(0 0 0 / .42); }
+}
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-dialog {
+  --card-width: 270px;
+  --card-safe: 48px;
+  --card-side: 16px;
+  --card-copy-gap: 4px;
+  --card-copy-line: 18px;
+  --card-field-bottom: calc(var(--card-inset) + 4px);
+  --card-field-height: 44px;
+  --card-input-size: 16px;
+  --card-action-height: 44px;
+}
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-dialog:has(.note-dialog-actions > button:nth-child(3)) { --card-width: 400px; }
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-dialog-title { font-size: 16px; line-height: 22px; }
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-dialog-actions button { font-size: 16px; line-height: 22px; padding: 8px; }
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-dialog-actions button:is(.primary,.note-primary) { font-weight: 600; }
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) dialog.note-dialog::backdrop { background: var(--note-scrim); }
+.note-menu { padding: 6px; }
+.note-menu-anchor {
+  width: min(242px, calc(100vw - 16px));
+  max-height: min(428px, calc(100dvh - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.note-menu-touch {
+  width: var(--touch-card-width);
+  max-height: min(640px, calc(100dvh - 48px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.note-menu-actions button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 400;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.note-menu-anchor.note-menu-actions button:enabled:hover,
+.note-menu-touch .note-menu-actions button[data-hovered],
+.note-menu-actions :is(button:active, button.sel) { background: var(--note-panel-hover); }
+.note-menu-actions hr { height: 0; border: 0; border-top: 1px solid var(--note-panel-rule); margin: 6px 9px; }
+/* WindowCard(Menu) + ActionMenuSpec. Shared by the mobile site and Android WebView. */
+.note-menu.note-menu-touch {
+  padding: 0;
+}
+.note-menu-title {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 17px 19px 12px;
+  color: var(--note-panel-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.note-menu-title::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  transform: scaleY(.5);
+  background: var(--note-panel-rule);
+}
+.note-menu-title > :first-child, .note-menu-title > :first-child svg {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.note-menu-title > :last-child { min-width: 0; flex: 1; }
+.note-menu-touch .note-menu-actions {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  padding: 7px;
+}
+.note-menu-touch .note-menu-actions button {
+  min-height: 48px;
+  padding: 10px 12px;
+  gap: 12px;
+  border-radius: 10px;
+  color: var(--note-panel-ink);
+  line-height: 18px;
+  font-weight: 500;
+}
+.note-menu-actions .sic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--note-panel-sub);
+}
+.note-menu-actions .danger .sic { color: inherit; }
+.note-menu-actions .sic svg { display: block; width: 100%; height: 100%; }
+
+/* Folder navigation follows BookmarkFolderPicker, with the shared modal footer. */
+.note-dialog.note-picker { position: relative; margin: 24px; width: var(--touch-card-width); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; overflow: hidden; }
+.note-picker .picker-head { flex: 0 0 auto; position: relative; display: flex; align-items: center; padding: 0 4px; }
+.note-picker .picker-cancel { color: var(--note-panel-ink); }
+.note-picker .picker-newfolder { margin-left: auto; color: var(--note-panel-accent); }
+.note-picker .picker-title {
+  position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 104px);
+  color: var(--note-panel-ink); font-size: 16px; font-weight: 600; line-height: 22px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+}
+.note-picker .picker-hero { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 19px; }
+.note-picker .mIco { flex: none; display: flex; color: var(--note-panel-accent); }
+.note-picker .mIco svg, .note-picker .ibtn svg { width: 20px; height: 20px; }
+.note-picker .mCol { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; gap: 3px; }
+.note-picker .mName, .note-picker .mvName {
+  font-size: 14px; line-height: 18px; font-weight: 500; color: var(--note-panel-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.note-picker .mSub { font-size: 11px; line-height: 14px; font-weight: 400; color: var(--note-panel-sub); }
+.note-picker .mDivider { flex: none; height: 1px; background: var(--note-panel-rule); }
+.note-picker .picker-list {
+  flex: 1 1 auto; min-height: 0; max-height: 360px; padding: 7px; box-sizing: border-box;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+}
+.note-picker .mvEmpty { padding: 24px 10px; text-align: center; font-size: 14px; line-height: 18px; color: var(--note-panel-sub); }
+.note-picker .mvRow, .note-picker .ibtn {
+  display: flex; align-items: center; box-sizing: border-box; font: inherit; background: transparent;
+  border: 0; padding: 0; cursor: pointer; border-radius: 10px;
+}
+.note-picker .ibtn { width: 48px; height: 48px; justify-content: center; }
+.note-picker .mvRow { width: 100%; min-height: 48px; padding: 0 12px; gap: 12px; text-align: start; }
+.note-picker .mvName { flex: 1; min-width: 0; }
+.note-picker .mvIco, .note-picker .mvChev { flex: none; display: flex; color: var(--note-panel-sub); }
+.note-picker .mvIco svg, .note-picker .mvChev svg { width: 18px; height: 18px; }
+@media (hover: hover) and (pointer: fine) {
+  .note-picker .mvRow:hover { background: var(--note-panel-hover); }
+}
+.note-picker .mvRow:active, .note-picker .mvRow:focus-visible { background: var(--note-panel-hover); }
+
+.note-format-menu {
+  max-width: calc(100vw - 16px);
+  max-height: min(428px, calc(100dvh - 96px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.note-format-menu .fmt-btn { color: var(--note-panel-ink); border-radius: 9px; }
+.note-format-menu .fmt-btn:is(:hover:not(:disabled), .sel) {
+  color: var(--note-panel-ink);
+  background: var(--note-panel-hover);
+}
+.note-menu-actions button:disabled { opacity: .5; cursor: default; }
+.note-menu-anchor .empty { padding: 8px 11px; color: var(--note-panel-sub); font-size: 14px; line-height: 20px; }
+/* Match the desktop action menu separator when a destructive group starts. */
+.note-menu-anchor.note-menu-actions > button:not(.danger) + button.danger { margin-top: 13px; position: relative; }
+.note-menu-anchor.note-menu-actions > button:not(.danger) + button.danger::before {
+  content: ""; position: absolute; inset: -7px 9px auto; height: 1px; background: var(--note-panel-rule);
+}
+
+@media (forced-colors: active) {
+  .note-panel { border: 1px solid ButtonText; box-shadow: none; }
+  .note-panel input[type="text"] { border-color: ButtonText; }
+  .note-panel button:focus-visible { outline-color: Highlight; }
+}

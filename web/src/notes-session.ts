@@ -1,7 +1,7 @@
 import { getLocale, t, type I18nKey } from './i18n';
 import { BacklinkIndex, wikiResolver } from './backlinks';
 import { errorText } from './error-text';
-import type { Vault, VaultItem } from './vault';
+import type { NoteStore, VaultItem } from './vault';
 import type { EditorHandle } from './editor';
 import type { WelcomePreview } from './welcome-preview';
 import { NoteSaveState } from './note-session-core';
@@ -14,6 +14,7 @@ export type SyncState = 'idle' | 'running' | 'done' | 'error';
 export type StatusKind = '' | 'saving' | 'ok' | 'error';
 
 export interface OpenNote {
+  raw?: string;
   rel: string;
   modified: number | null;
   size: number | null;
@@ -34,7 +35,7 @@ export interface SessionSnapshot {
 
 /**
  * 笔记会话：打开、保存、目录、同步。导航壳和编辑页都只跟这一层说话，
- * 不直接碰 Vault 或编辑器。
+ * 不直接碰 NoteStore 或编辑器。
  */
 export class NotesSession {
   private editor: EditorHandle | null = null;
@@ -42,6 +43,8 @@ export class NotesSession {
   private items: VaultItem[] = [];
   private dirty = false;
   private readonly saveState = new NoteSaveState();
+  private libraryId = 0;
+  get localLibraryId() { return this.vault?.local ? this.libraryId : 0; }
   private openRequest = 0;
   private renaming = false;
   private conflict = false;
@@ -55,16 +58,30 @@ export class NotesSession {
   private navEpoch = 0;
   private readonly docListeners = new Set<() => void>();
   private readonly navListeners = new Set<() => void>();
-  private vault: Vault | null;
+  private vault: NoteStore | null;
   private preview: WelcomePreview | null;
   private backlinksEnabled = false;
   private backlinkIndex: BacklinkIndex | null = null;
   private wikiTargets: ((text: string) => string[]) | null = null;
   private readonly openBacklink = (path: string): void => { void this.open(path); };
 
-  constructor(source: Vault | WelcomePreview) {
+  constructor(source: NoteStore | WelcomePreview) {
     this.vault = 'welcome' in source ? null : source;
     this.preview = 'welcome' in source ? source : null;
+  }
+
+  get currentMarkdown() {
+    if (!this.current || !this.editor) return null;
+    return { rel:this.current.rel, text:this.editor.getDoc(),raw:this.current.raw,dirty:this.dirty };
+  }
+
+  private get lastKey() {
+    return this.vault?.local ? LAST_NOTE_KEY + '.device' : LAST_NOTE_KEY;
+  }
+
+  private remember(rel?:string) {
+    if(this.vault?.external)return;
+    try { if(rel) localStorage.setItem(this.lastKey,rel); else localStorage.removeItem(this.lastKey) } catch { /* optional preference */ }
   }
 
   get previewing(): boolean {
@@ -114,9 +131,11 @@ export class NotesSession {
   }
 
   /** 只有云端列表加载成功才离开欢迎页。这里不读写最近笔记的记录。 */
-  enterLibrary(vault: Vault, items: VaultItem[]): void {
+  enterLibrary(vault: NoteStore, items: VaultItem[]): void {
     this.backlinkIndex?.cancel();
     this.backlinkIndex = null;
+    this.libraryId++;
+    this.syncError = '';
     this.vault = vault;
     this.preview = null;
     this.openRequest += 1;
@@ -173,7 +192,7 @@ export class NotesSession {
       syncState: this.syncState,
       syncText:
         this.syncState === 'done'
-          ? t('synced')
+          ? this.vault?.local ? '' : t('synced')
           : this.syncState === 'error'
             ? t('syncFailedDetail', { error: this.syncError })
             : '',
@@ -299,7 +318,10 @@ export class NotesSession {
   private async loadItems(): Promise<string | null> {
     if (!this.vault) return null;
     try {
-      this.items = await this.vault.list();
+      const vault=this.vault;
+      const items=await vault.list();
+      if(vault!==this.vault)return null;
+      this.items = items;
       this.refreshBacklinks(true);
       return null;
     } catch (error) {
@@ -329,8 +351,11 @@ export class NotesSession {
     }
 
     try {
-      const text = await this.vault.read(rel);
-      const stat = await this.vault.stat(rel);
+      const vault=this.vault;
+      const entry=await vault.readEntry?.(rel);
+      const text=entry?.text??await vault.read(rel);
+      const stat=entry?.stat??await vault.stat(rel);
+      if(vault!==this.vault)return;
       if (request !== this.openRequest) return;
       if (this.dirty || this.saveState.pending || this.renaming) {
         this.setStatus('switchBlocked', 'error');
@@ -340,7 +365,7 @@ export class NotesSession {
       this.editor.setDoc(text);
       this.suppressEditorChange = false;
 
-      this.current = { rel, modified: stat.modified ?? null, size: stat.size ?? null };
+      this.current = { rel, raw:entry?.raw, modified: stat.modified ?? null, size: stat.size ?? null };
       this.backlinkIndex?.remember(rel, text);
       this.refreshBacklinks();
       this.saveState.reset(this.editor.getDoc());
@@ -350,7 +375,7 @@ export class NotesSession {
       this.statusVars = {};
       this.statusKind = '';
       this.updateDocumentTitle();
-      localStorage.setItem(LAST_NOTE_KEY, rel);
+      this.remember(rel);
       this.editor.view?.requestMeasure();
       this.navEpoch += 1;
       this.emit();
@@ -372,7 +397,7 @@ export class NotesSession {
       this.suppressEditorChange = false;
     }
     this.updateDocumentTitle();
-    localStorage.removeItem(LAST_NOTE_KEY);
+    this.remember();
     this.statusKey = '';
     this.statusVars = {};
     this.statusKind = '';
@@ -390,7 +415,7 @@ export class NotesSession {
     window.clearTimeout(this.saveTimer);
 
     try {
-      if (!options.force) {
+      if (!options.force && !this.vault.local) {
         const stat = await this.vault.stat(rel);
         if (this.saveState.pending !== attempt) return false;
         const modified = stat.modified ?? null;
@@ -407,17 +432,17 @@ export class NotesSession {
 
       this.setStatus('saving', 'saving');
       if (this.saveState.pending !== attempt) return false;
-      const item = await this.vault.write(rel, attempt.text);
+      const item = await this.vault.write(rel, attempt.text,current.raw);
       if (this.saveState.pending !== attempt) return false;
       const renamed = await this.nameNewNote(rel, attempt.text);
       if (!this.saveState.settle(attempt, true)) return false;
       const savedRel = renamed?.rel ?? rel;
       const metadata = renamed?.item ?? item;
       this.backlinkIndex?.remember(savedRel, attempt.text);
-      this.current = { rel: savedRel, modified: metadata.modified ?? null, size: metadata.size ?? null };
+      this.current = { rel: savedRel, raw:item.raw, modified: metadata.modified ?? null, size: metadata.size ?? null };
       if (renamed) {
         this.updateDocumentTitle();
-        localStorage.setItem(LAST_NOTE_KEY, savedRel);
+        this.remember(savedRel);
         void this.loadItems().then(() => this.emitNav());
       }
       this.dirty = this.saveState.isDirty(this.editor.getDoc());
@@ -430,6 +455,10 @@ export class NotesSession {
       }
       return !this.dirty;
     } catch (error) {
+      if (this.vault?.local && this.saveState.pending === attempt && error instanceof Error &&
+          (error.name === 'LocalConflict' || error.name === 'NotFoundError')) {
+        this.conflict = true;
+      }
       if (this.saveState.pending === attempt) this.setStatus('saveFailed', 'error', { error: errorText(error) });
       return false;
     } finally {
@@ -447,14 +476,17 @@ export class NotesSession {
     const rel = current.rel;
     const before = this.editor.getDoc();
     try {
-      const text = await this.vault.read(rel);
-      const stat = await this.vault.stat(rel);
+      const vault=this.vault;
+      const entry=await vault.readEntry?.(rel);
+      const text=entry?.text??await vault.read(rel);
+      const stat=entry?.stat??await vault.stat(rel);
+      if(vault!==this.vault)return;
       if (this.current !== current || this.saveState.pending || this.renaming || this.editor.getDoc() !== before) return;
       window.clearTimeout(this.saveTimer);
       this.suppressEditorChange = true;
       this.editor.setDoc(text);
       this.suppressEditorChange = false;
-      this.current = { rel, modified: stat.modified ?? null, size: stat.size ?? null };
+      this.current = { rel, raw:entry?.raw, modified: stat.modified ?? null, size: stat.size ?? null };
       this.backlinkIndex?.remember(rel, text);
       this.refreshBacklinks();
       this.dirty = false;
@@ -466,10 +498,10 @@ export class NotesSession {
     }
   }
 
-  private async nameNewNote(rel: string, text: string): Promise<Awaited<ReturnType<Vault['rename']>> | null> {
+  private async nameNewNote(rel: string, text: string): Promise<Awaited<ReturnType<NoteStore['rename']>> | null> {
     const title = nameFromTitle(titleFromDoc(text) ?? '');
     const previousTitle = titleFromDoc(this.saveState.baseline);
-    if (!this.vault || !title || previousTitle || !/^(?:无标题|Untitled)(?: \(\d+\))?\.md$/i.test(entryName(rel))) return null;
+    if (!this.vault || this.vault.external || !title || previousTitle || !/^(?:无标题|Untitled)(?: \(\d+\))?\.md$/i.test(entryName(rel))) return null;
     for (let number = 1; number <= 100; number += 1) {
       const suffix = number === 1 ? '' : ` (${number})`;
       const name = `${title.slice(0, 100 - suffix.length).trimEnd()}${suffix}.md`;
@@ -582,7 +614,7 @@ export class NotesSession {
     if (this.renaming) return { ok: false, message: t('unsavedRename') };
     this.renaming = true;
     try {
-      let renamed: Awaited<ReturnType<Vault['rename']>>;
+      let renamed: Awaited<ReturnType<NoteStore['rename']>>;
       try {
         renamed = await this.vault.rename(rel, newName);
       } catch (error) {
@@ -607,9 +639,9 @@ export class NotesSession {
           const previous = this.current;
           const stat = previous.rel === rel ? renamed.item : await this.vault.stat(nextCurrent).catch(() => null);
           if (this.current === previous) {
-            this.current = { rel: nextCurrent, modified: stat?.modified ?? null, size: stat?.size ?? null };
+            this.current = { rel: nextCurrent, raw:previous.raw, modified: stat?.modified ?? null, size: stat?.size ?? null };
             this.updateDocumentTitle();
-            localStorage.setItem(LAST_NOTE_KEY, nextCurrent);
+            this.remember(nextCurrent);
           }
         }
       }

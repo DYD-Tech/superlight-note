@@ -21,7 +21,7 @@ const limit = 20 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decode = (data: Uint8Array) =>
   new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
-function safe(path: string) {
+export function safe(path: string) {
   return (
     path.length <= 4096 &&
     path
@@ -39,12 +39,13 @@ function safe(path: string) {
 function stop(reason: string): never {
   throw Error(reason);
 }
-async function row(path: string, source: Row['source'], text: string): Promise<Row> {
+async function row(path: string, source: Row['source'], text: string, digestOnly = false): Promise<Row> {
   const bytes = encoder.encode(text);
   if (bytes.length > limit) return { path, source, bytes: bytes.length, hash: null, issue: 'large' };
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('');
+  if (digestOnly) return { path, source, hash, bytes: bytes.length, ...(text.includes('\0') ? {issue: 'encoding' as const} : {}) };
   const result: Row = { path, source, text, hash, bytes: bytes.length };
   if (source !== 'version' && safe(path)) {
     const note = '0'.repeat(32),
@@ -196,17 +197,14 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
     account(typeof data === 'string' ? encoder.encode(data).length : data.size);
     return typeof data === 'string' ? data : decodeBytes(new Uint8Array(await data.arrayBuffer()));
   }
-  async function preview(vault: string, files: File[]) {
-    await who();
-    const available = await vaults();
-    if (vault ? !available.includes(vault) : available.length) stop('incomplete');
+  async function markdown(files: File[], firstSync: boolean) {
     if (files.length > 10000) stop('budget');
     const out: Row[] = [];
     const pending = [''];
     while (pending.length) {
       if (out.length + pending.length > 10000) stop('budget');
       const prefix = pending.pop()!;
-      const items = await list(prefix ? 'notes/' + prefix.slice(0, -1) : 'notes', !prefix);
+      const items = await list(prefix ? 'notes/' + prefix.slice(0, -1) : 'notes', !prefix && !firstSync);
       if (!items.length && prefix)
         out.push({ path: prefix.slice(0, -1), source: 'legacy', issue: 'folder', hash: null, bytes: 0 });
       for (const item of items) {
@@ -238,7 +236,7 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
           continue;
         }
         if (item.size != null && encoder.encode(text).length !== item.size) stop('incomplete');
-        out.push(await row(path, 'legacy', text));
+        out.push(await row(path, 'legacy', text, firstSync));
       }
     }
     for (const f of files) {
@@ -263,8 +261,22 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
         out.push({ path, source: 'local', bytes: f.size, issue: 'encoding', hash: null });
         continue;
       }
-      out.push(await row(path, 'local', text));
+      out.push(await row(path, 'local', text, firstSync));
     }
+    return out;
+  }
+  async function firstPreview(files: File[]) {
+    await who();
+    const rows = await markdown(files, true);
+    await who();
+    check();
+    return rows;
+  }
+  async function preview(vault: string, files: File[]) {
+    await who();
+    const available = await vaults();
+    if (vault ? !available.includes(vault) : available.length) stop('incomplete');
+    const out = await markdown(files, false);
     if (vault) {
       if (!validId(vault)) stop('incomplete');
       const root = 'notes-v1/' + vault + '/docs';
@@ -316,7 +328,7 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
     await who();
     return dirs.map((x) => x.name);
   }
-  return { who, preview, vaults };
+  return { who, preview, vaults, firstPreview };
 }
 export async function manifestDigest(rows: Row[]) {
   // Stable order across locales. Compare original cloud notes only.

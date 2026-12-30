@@ -1,5 +1,6 @@
 import './style.css';
 import './nav-mobile.css';
+import './note-overlays.css';
 import { applyStaticI18n, onLocaleChange, t } from './i18n';
 import { errorText } from './error-text';
 import { loadPuter, type Puter } from './puter';
@@ -51,7 +52,8 @@ async function mount(): Promise<void> {
   const desktop = mountDesktopNav(session, dialogs, libraryAction);
   const mobile = mountMobileNav(session, dialogs, libraryAction);
   mountLayout(session, desktop, mobile, dialogs.confirmLeaveEditor);
-  const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, auth.show, byId('editor-actions'));
+  let local: import("./local-library").LibraryMenu | undefined;
+  const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, auth.show, byId('editor-actions'), () => local);
 
   async function openLibrary(puter: Puter, isMock = false): Promise<void> {
     const vault = new Vault(puter);
@@ -87,7 +89,16 @@ async function mount(): Promise<void> {
   });
 
   const route = new URLSearchParams(location.search);
-  if (import.meta.env.DEV && route.has('mock')) {
+  if (route.get('local') === '1') {
+    document.documentElement.dataset.local = 'true';
+    local = await (await import('./local-library')).localLibrary(session, dialogs, () => footers.refresh());
+    footers.refresh();
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.register('/app/local-sw.js').catch(() => {
+        console.warn('Offline launch unavailable');
+      });
+    }
+  } else if (import.meta.env.DEV && route.has('mock')) {
     const { installMockPuter } = await import('./mock');
     installMockPuter();
     await openLibrary(await loadPuter(), true);

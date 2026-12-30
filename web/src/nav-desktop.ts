@@ -32,11 +32,15 @@ export function mountDesktopNav(
   libraryAction: LibraryAction = (action) => action,
 ): DesktopNav {
   let collapsed = localStorage.getItem(SIDEBAR_KEY) === '1';
+  let libraryId = session.localLibraryId;
   let wasPreview = session.previewing;
   let searchQuery = '';
   let selecting = false;
   const selected = new Set<string>();
   const expanded = loadExpanded();
+  function persistExpanded(): void {
+    if (!session.localLibraryId) saveExpanded(expanded);
+  }
   const previewExpanded = new Set<string>();
   const visibleExpanded = () => session.previewing ? previewExpanded : expanded;
   let lastEnsuredRel: string | null = null;
@@ -140,7 +144,7 @@ export function mountDesktopNav(
   function askMultiDelete(): void {
     if (selected.size === 0) return;
     const rels = [...selected];
-    dialogs.ask(t('deleteN', { n: rels.length }), t('deleteFolderHint'), t('delete'), () => void runDelete(rels));
+    dialogs.ask(t('deleteN', { n: rels.length }), t('deleteFolderHint'), t('delete'), () => void runDelete(rels), true);
   }
 
   async function runDelete(rels: string[]): Promise<void> {
@@ -165,7 +169,14 @@ export function mountDesktopNav(
   }
 
   function renderTree(): void {
-    if (wasPreview && !session.previewing) {
+    if (libraryId !== session.localLibraryId || (wasPreview && !session.previewing)) {
+      libraryId = session.localLibraryId;
+      selected.clear();
+      selecting = false;
+      if (libraryId) expanded.clear();
+      lastEnsuredRel = null;
+      search.hidden = false;
+      byId('select-notes').setAttribute('aria-pressed', 'false');
       search.value = '';
       searchQuery = '';
     }
@@ -206,7 +217,7 @@ export function mountDesktopNav(
       lastEnsuredRel = currentRel;
       if (currentRel) {
         ensureAncestors(currentRel, visibleExpanded());
-        if (!session.previewing) saveExpanded(expanded);
+        if (!session.previewing) persistExpanded();
       }
     }
 
@@ -226,7 +237,7 @@ export function mountDesktopNav(
     const folders = visibleExpanded();
     if (folders.has(rel)) folders.delete(rel);
     else folders.add(rel);
-    if (!session.previewing) saveExpanded(expanded);
+    if (!session.previewing) persistExpanded();
     renderTree();
   }
 
@@ -283,7 +294,7 @@ export function mountDesktopNav(
         closeMenu();
         return;
       }
-      openMenu(more, node, { x: event.clientX, y: event.clientY });
+      openMenu(more, node);
     });
 
     row.append(page, more);
@@ -303,7 +314,7 @@ export function mountDesktopNav(
 
   function expandDir(rel: string): void {
     expanded.add(rel);
-    saveExpanded(expanded);
+    persistExpanded();
   }
 
   function remapExpanded(from: string, to: string): void {
@@ -316,7 +327,7 @@ export function mountDesktopNav(
     }
     expanded.clear();
     for (const key of next) expanded.add(key);
-    saveExpanded(expanded);
+    persistExpanded();
   }
 
   function closeMenu(): void {
@@ -333,7 +344,7 @@ export function mountDesktopNav(
   function openMenu(anchor: HTMLElement, node: TreeNode, point?: { x: number; y: number }): void {
     closeMenu();
     const menu = document.createElement('div');
-    menu.className = 'tree-menu';
+    menu.className = 'tree-menu note-panel note-menu note-menu-anchor note-menu-actions';
     menu.setAttribute('role', 'menu');
 
     const add = (label: string, action: () => void, danger = false) => {
@@ -380,15 +391,13 @@ export function mountDesktopNav(
     const box = anchor.getBoundingClientRect();
     const originX = point ? point.x : box.right + 4;
     const originY = point ? point.y : box.top;
-    const left = Math.max(4, Math.min(originX, window.innerWidth - menu.offsetWidth - 4));
-    let top = originY;
+    const gutter = 8;
+    const left = Math.max(gutter, Math.min(originX, innerWidth - menu.offsetWidth - gutter));
+    const above = originY - menu.offsetHeight;
+    const preferredTop = originY + menu.offsetHeight > innerHeight - gutter ? above : originY;
+    const top = Math.max(gutter, Math.min(preferredTop, innerHeight - menu.offsetHeight - gutter));
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
-    const placed = menu.getBoundingClientRect();
-    if (placed.bottom > window.innerHeight - 4) {
-      top = Math.max(4, originY - placed.height);
-      menu.style.top = `${top}px`;
-    }
 
     menuEl = menu;
     menuRow = anchor.closest('.tree-row');
@@ -449,7 +458,7 @@ export function mountDesktopNav(
           });
         }
       })();
-    });
+    }, true);
   }
 
   async function copyWiki(node: TreeNode): Promise<void> {
@@ -479,7 +488,7 @@ export function mountDesktopNav(
         changed = true;
       }
     }
-    if (changed) saveExpanded(expanded);
+    if (changed) persistExpanded();
   }
 
   session.subscribe(renderTree, 'nav');

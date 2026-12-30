@@ -20,12 +20,12 @@ export class TransportError extends Error {
     this.retryAfterMs = retryAfterMs;
   }
 }
-function codeOf(e: unknown): string {
+export function codeOf(e: unknown): string {
   if (e instanceof InvalidRevision || e instanceof SyntaxError) return 'integrity';
   const x = e as { code?: string; error?: { code?: string }; status?: number };
   return String(x?.code ?? x?.error?.code ?? x?.status ?? 'unknown');
 }
-function policy(error: unknown, failures: number, now: number): Pause {
+export function policy(error: unknown, failures: number, now: number): Pause {
   const code = codeOf(error);
   const stopped = (reason: string) => ({ reason, failures, until: null });
   if (['401', '403', 'auth', 'account'].includes(code)) return stopped('auth');
@@ -49,7 +49,7 @@ function policy(error: unknown, failures: number, now: number): Pause {
   };
 }
 
-async function publish(item: Item, b: Binding, session: Session) {
+export async function publish(item: Item, b: Binding, session: Session) {
   const { revision: r, plan } = item;
   check(validId(r.note) && validId(r.id));
   const root = 'notes-v1/' + b.vault + '/';

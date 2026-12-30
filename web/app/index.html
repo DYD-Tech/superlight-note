@@ -210,13 +210,13 @@
           </svg>
         </button>
         <div id="list-sheet" class="list-sheet" hidden>
-          <button type="button" class="list-sheet-mask" aria-label="关闭" data-i18n-aria="close"></button>
-          <div class="list-sheet-card" role="dialog" aria-modal="true" aria-labelledby="list-sheet-title">
-            <div class="list-sheet-head">
+          <button type="button" class="list-sheet-mask note-panel-mask" aria-label="关闭" data-i18n-aria="close"></button>
+          <div class="list-sheet-card note-panel note-menu note-menu-touch" role="dialog" aria-modal="true" aria-labelledby="list-sheet-title">
+            <div class="list-sheet-head note-menu-title">
               <span id="list-sheet-mark" class="list-sheet-mark note" aria-hidden="true"></span>
               <div id="list-sheet-title" class="list-sheet-title"></div>
             </div>
-            <div id="list-sheet-actions" class="list-sheet-actions"></div>
+            <div id="list-sheet-actions" class="list-sheet-actions note-menu-actions"></div>
           </div>
         </div>
       </section>
@@ -286,58 +286,66 @@
 
     <p id="boot" class="boot status" role="status" data-i18n="boot">正在打开笔记…</p>
 
-    <dialog id="new-folder-dialog" class="dlg">
+    <dialog id="new-folder-dialog" class="note-panel note-dialog" aria-labelledby="new-folder-title">
       <form id="new-folder-form">
-        <h2 data-i18n="newFolder">新建文件夹</h2>
-        <input
-          id="new-folder-name"
-          type="text"
-          maxlength="100"
-          placeholder="文件夹名称"
-          autocomplete="off"
-          data-i18n-placeholder="folderName"
-        />
-        <p id="new-folder-error" class="status" role="status"></p>
-        <div class="dlg-actions">
+        <div class="note-dialog-body">
+          <h2 class="note-dialog-title" id="new-folder-title" data-i18n="newFolder">新建文件夹</h2>
+          <input
+            id="new-folder-name"
+            type="text"
+            maxlength="100"
+            placeholder="文件夹名称"
+            autocomplete="off"
+            data-i18n-placeholder="folderName"
+          />
+          <p id="new-folder-error" class="status" role="status"></p>
+        </div>
+        <div class="note-dialog-actions">
           <button id="new-folder-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
           <button id="new-folder-create" class="primary" type="submit" data-i18n="create">创建</button>
         </div>
       </form>
     </dialog>
 
-    <dialog id="rename-dialog" class="dlg">
+    <dialog id="rename-dialog" class="note-panel note-dialog" aria-labelledby="rename-title">
       <form id="rename-form">
-        <h2 id="rename-title">重命名</h2>
-        <input
-          id="rename-name"
-          type="text"
-          maxlength="100"
-          placeholder="名称"
-          autocomplete="off"
-        />
-        <p id="rename-error" class="status" role="status"></p>
-        <div class="dlg-actions">
+        <div class="note-dialog-body">
+          <h2 class="note-dialog-title" id="rename-title">重命名</h2>
+          <input
+            id="rename-name"
+            type="text"
+            maxlength="100"
+            placeholder="名称"
+            autocomplete="off"
+          />
+          <p id="rename-error" class="status" role="status"></p>
+        </div>
+        <div class="note-dialog-actions">
           <button id="rename-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
           <button id="rename-ok" class="primary" type="submit" data-i18n="rename">重命名</button>
         </div>
       </form>
     </dialog>
 
-    <dialog id="leave-editor-dialog" class="dlg" aria-labelledby="leave-editor-title">
-      <h2 id="leave-editor-title" data-i18n="leaveEditorTitle">保存修改？</h2>
-      <p id="leave-editor-error" role="status" hidden></p>
-      <div class="dlg-actions">
-        <button id="leave-editor-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
-        <button id="leave-editor-discard" class="ghost" type="button" data-i18n="leaveEditorDiscard">不保存</button>
+    <dialog id="leave-editor-dialog" class="note-panel note-dialog" aria-labelledby="leave-editor-title">
+      <div class="note-dialog-body">
+        <h2 class="note-dialog-title" id="leave-editor-title" data-i18n="leaveEditorTitle">保存修改？</h2>
+        <p class="note-dialog-copy" id="leave-editor-error" role="status" hidden></p>
+      </div>
+      <div class="note-dialog-actions">
+        <button id="leave-editor-discard" class="ghost danger" type="button" data-i18n="leaveEditorDiscard">不保存</button>
+        <button id="leave-editor-cancel" autofocus class="ghost" type="button" data-i18n="cancel">取消</button>
         <button id="leave-editor-save" class="primary" type="button" data-i18n="leaveEditorSave">保存</button>
       </div>
     </dialog>
 
     <!-- 两钮确认框：批量删除与同步失败重试共用。 -->
-    <dialog id="ask-dialog" class="dlg">
-      <h2 id="ask-title"></h2>
-      <p id="ask-text" class="ask-text"></p>
-      <div class="dlg-actions">
+    <dialog id="ask-dialog" class="note-panel note-dialog" aria-labelledby="ask-title">
+      <div class="note-dialog-body">
+        <h2 class="note-dialog-title" id="ask-title"></h2>
+        <p id="ask-text" class="note-dialog-copy"></p>
+      </div>
+      <div class="note-dialog-actions">
         <button id="ask-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
         <button id="ask-ok" class="primary" type="button"></button>
       </div>

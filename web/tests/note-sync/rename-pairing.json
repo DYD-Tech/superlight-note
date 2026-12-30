@@ -1,0 +1,663 @@
+{
+  "contract_version": 1,
+  "cases": [
+    {
+      "name": "r_event_wins_over_sha_pairing",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/b.md",
+          "sha256": "H_A",
+          "pending_move": {
+            "from": "notes/a.md"
+          }
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/b.md": {
+          "sha256": "H_B"
+        }
+      },
+      "remote": {
+        "notes/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "move",
+          "path": "notes/b.md",
+          "from": "notes/a.md"
+        },
+        {
+          "op": "upload",
+          "path": "notes/b.md"
+        }
+      ]
+    },
+    {
+      "name": "r_local_rename_and_remote_still_old",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/dir/old.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/dir/new.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/dir/old.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "move",
+          "path": "notes/dir/new.md",
+          "from": "notes/dir/old.md"
+        }
+      ]
+    },
+    {
+      "name": "r_local_rename_to_other_dir",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/x/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/y/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/x/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "move",
+          "path": "notes/y/a.md",
+          "from": "notes/x/a.md"
+        }
+      ]
+    },
+    {
+      "name": "r_remote_rename_dir_preference",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/x/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        },
+        {
+          "path": "notes/y/a.md",
+          "sha256": "H_A",
+          "etag": "\"e4\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/x/a.md": {
+          "sha256": "H_A"
+        },
+        "notes/y/a.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/x/renamed.md": {
+          "sha256": "H_A",
+          "etag": "\"e9\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "rename_local",
+          "path": "notes/x/renamed.md",
+          "from": "notes/x/a.md"
+        },
+        {
+          "op": "delete_local",
+          "path": "notes/y/a.md"
+        }
+      ]
+    },
+    {
+      "name": "r_remote_rename_filename_preference",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/x/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        },
+        {
+          "path": "notes/y/b.md",
+          "sha256": "H_A",
+          "etag": "\"e4\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/x/a.md": {
+          "sha256": "H_A"
+        },
+        "notes/y/b.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/z/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e9\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "rename_local",
+          "path": "notes/z/a.md",
+          "from": "notes/x/a.md"
+        },
+        {
+          "op": "delete_local",
+          "path": "notes/y/b.md"
+        }
+      ]
+    },
+    {
+      "name": "r_remote_rename_ambiguous_falls_back_to_new",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/x/a.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        },
+        {
+          "path": "notes/y/a.md",
+          "sha256": "H_A",
+          "etag": "\"e4\""
+        }
+      ],
+      "tombstones": [],
+      "local": {},
+      "remote": {
+        "notes/z/a.md": {
+          "sha256": "H_A",
+          "etag": "\"e9\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "download",
+          "path": "notes/z/a.md"
+        },
+        {
+          "op": "drop_baseline",
+          "path": "notes/x/a.md"
+        },
+        {
+          "op": "drop_baseline",
+          "path": "notes/y/a.md"
+        }
+      ]
+    },
+    {
+      "name": "r_remote_rename_zero_hit_keeps_old_and_downloads_new",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/gone.md",
+          "sha256": "H_A",
+          "etag": "\"e1\""
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/gone.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/whatever.md": {
+          "sha256": "H_Z",
+          "etag": "\"e9\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "download",
+          "path": "notes/whatever.md"
+        },
+        {
+          "op": "delete_local",
+          "path": "notes/gone.md"
+        }
+      ]
+    },
+    {
+      "name": "r_pending_move_already_applied",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/b.md",
+          "sha256": "H_A",
+          "etag": "\"e7\"",
+          "pending_move": {
+            "from": "notes/a.md"
+          }
+        }
+      ],
+      "tombstones": [],
+      "local": {
+        "notes/b.md": {
+          "sha256": "H_A"
+        }
+      },
+      "remote": {
+        "notes/b.md": {
+          "sha256": "H_A",
+          "etag": "\"e7\""
+        }
+      },
+      "expect_actions": []
+    },
+    {
+      "name": "r_rename_still_runs_when_deletes_get_fused",
+      "level": 2,
+      "device_tag": "pc",
+      "now_utc": "2026-11-22T10:00:00Z",
+      "remote_truncated": false,
+      "fuse": {
+        "max_ratio": 0.5,
+        "max_count": 20,
+        "min_count": 5
+      },
+      "baseline": [
+        {
+          "path": "notes/keep.md",
+          "sha256": "H_K",
+          "etag": "\"k1\""
+        },
+        {
+          "path": "notes/d00.md",
+          "sha256": "H_00",
+          "etag": "\"e00\""
+        },
+        {
+          "path": "notes/d01.md",
+          "sha256": "H_01",
+          "etag": "\"e01\""
+        },
+        {
+          "path": "notes/d02.md",
+          "sha256": "H_02",
+          "etag": "\"e02\""
+        },
+        {
+          "path": "notes/d03.md",
+          "sha256": "H_03",
+          "etag": "\"e03\""
+        },
+        {
+          "path": "notes/d04.md",
+          "sha256": "H_04",
+          "etag": "\"e04\""
+        },
+        {
+          "path": "notes/d05.md",
+          "sha256": "H_05",
+          "etag": "\"e05\""
+        },
+        {
+          "path": "notes/d06.md",
+          "sha256": "H_06",
+          "etag": "\"e06\""
+        },
+        {
+          "path": "notes/d07.md",
+          "sha256": "H_07",
+          "etag": "\"e07\""
+        },
+        {
+          "path": "notes/d08.md",
+          "sha256": "H_08",
+          "etag": "\"e08\""
+        },
+        {
+          "path": "notes/d09.md",
+          "sha256": "H_09",
+          "etag": "\"e09\""
+        },
+        {
+          "path": "notes/d10.md",
+          "sha256": "H_10",
+          "etag": "\"e10\""
+        },
+        {
+          "path": "notes/d11.md",
+          "sha256": "H_11",
+          "etag": "\"e11\""
+        },
+        {
+          "path": "notes/d12.md",
+          "sha256": "H_12",
+          "etag": "\"e12\""
+        },
+        {
+          "path": "notes/d13.md",
+          "sha256": "H_13",
+          "etag": "\"e13\""
+        },
+        {
+          "path": "notes/d14.md",
+          "sha256": "H_14",
+          "etag": "\"e14\""
+        },
+        {
+          "path": "notes/d15.md",
+          "sha256": "H_15",
+          "etag": "\"e15\""
+        },
+        {
+          "path": "notes/d16.md",
+          "sha256": "H_16",
+          "etag": "\"e16\""
+        },
+        {
+          "path": "notes/d17.md",
+          "sha256": "H_17",
+          "etag": "\"e17\""
+        },
+        {
+          "path": "notes/d18.md",
+          "sha256": "H_18",
+          "etag": "\"e18\""
+        },
+        {
+          "path": "notes/d19.md",
+          "sha256": "H_19",
+          "etag": "\"e19\""
+        },
+        {
+          "path": "notes/d20.md",
+          "sha256": "H_20",
+          "etag": "\"e20\""
+        }
+      ],
+      "tombstones": [
+        {
+          "path": "notes/d00.md",
+          "sha256": "H_00"
+        },
+        {
+          "path": "notes/d01.md",
+          "sha256": "H_01"
+        },
+        {
+          "path": "notes/d02.md",
+          "sha256": "H_02"
+        },
+        {
+          "path": "notes/d03.md",
+          "sha256": "H_03"
+        },
+        {
+          "path": "notes/d04.md",
+          "sha256": "H_04"
+        },
+        {
+          "path": "notes/d05.md",
+          "sha256": "H_05"
+        },
+        {
+          "path": "notes/d06.md",
+          "sha256": "H_06"
+        },
+        {
+          "path": "notes/d07.md",
+          "sha256": "H_07"
+        },
+        {
+          "path": "notes/d08.md",
+          "sha256": "H_08"
+        },
+        {
+          "path": "notes/d09.md",
+          "sha256": "H_09"
+        },
+        {
+          "path": "notes/d10.md",
+          "sha256": "H_10"
+        },
+        {
+          "path": "notes/d11.md",
+          "sha256": "H_11"
+        },
+        {
+          "path": "notes/d12.md",
+          "sha256": "H_12"
+        },
+        {
+          "path": "notes/d13.md",
+          "sha256": "H_13"
+        },
+        {
+          "path": "notes/d14.md",
+          "sha256": "H_14"
+        },
+        {
+          "path": "notes/d15.md",
+          "sha256": "H_15"
+        },
+        {
+          "path": "notes/d16.md",
+          "sha256": "H_16"
+        },
+        {
+          "path": "notes/d17.md",
+          "sha256": "H_17"
+        },
+        {
+          "path": "notes/d18.md",
+          "sha256": "H_18"
+        },
+        {
+          "path": "notes/d19.md",
+          "sha256": "H_19"
+        },
+        {
+          "path": "notes/d20.md",
+          "sha256": "H_20"
+        }
+      ],
+      "local": {
+        "notes/new-name.md": {
+          "sha256": "H_K"
+        }
+      },
+      "remote": {
+        "notes/keep.md": {
+          "sha256": "H_K",
+          "etag": "\"k1\""
+        },
+        "notes/d00.md": {
+          "sha256": "H_00",
+          "etag": "\"e00\""
+        },
+        "notes/d01.md": {
+          "sha256": "H_01",
+          "etag": "\"e01\""
+        },
+        "notes/d02.md": {
+          "sha256": "H_02",
+          "etag": "\"e02\""
+        },
+        "notes/d03.md": {
+          "sha256": "H_03",
+          "etag": "\"e03\""
+        },
+        "notes/d04.md": {
+          "sha256": "H_04",
+          "etag": "\"e04\""
+        },
+        "notes/d05.md": {
+          "sha256": "H_05",
+          "etag": "\"e05\""
+        },
+        "notes/d06.md": {
+          "sha256": "H_06",
+          "etag": "\"e06\""
+        },
+        "notes/d07.md": {
+          "sha256": "H_07",
+          "etag": "\"e07\""
+        },
+        "notes/d08.md": {
+          "sha256": "H_08",
+          "etag": "\"e08\""
+        },
+        "notes/d09.md": {
+          "sha256": "H_09",
+          "etag": "\"e09\""
+        },
+        "notes/d10.md": {
+          "sha256": "H_10",
+          "etag": "\"e10\""
+        },
+        "notes/d11.md": {
+          "sha256": "H_11",
+          "etag": "\"e11\""
+        },
+        "notes/d12.md": {
+          "sha256": "H_12",
+          "etag": "\"e12\""
+        },
+        "notes/d13.md": {
+          "sha256": "H_13",
+          "etag": "\"e13\""
+        },
+        "notes/d14.md": {
+          "sha256": "H_14",
+          "etag": "\"e14\""
+        },
+        "notes/d15.md": {
+          "sha256": "H_15",
+          "etag": "\"e15\""
+        },
+        "notes/d16.md": {
+          "sha256": "H_16",
+          "etag": "\"e16\""
+        },
+        "notes/d17.md": {
+          "sha256": "H_17",
+          "etag": "\"e17\""
+        },
+        "notes/d18.md": {
+          "sha256": "H_18",
+          "etag": "\"e18\""
+        },
+        "notes/d19.md": {
+          "sha256": "H_19",
+          "etag": "\"e19\""
+        },
+        "notes/d20.md": {
+          "sha256": "H_20",
+          "etag": "\"e20\""
+        }
+      },
+      "expect_actions": [
+        {
+          "op": "move",
+          "path": "notes/new-name.md",
+          "from": "notes/keep.md"
+        },
+        {
+          "op": "abort_deletes",
+          "path": ""
+        }
+      ]
+    }
+  ]
+}

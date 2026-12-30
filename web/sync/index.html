@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>极轻笔记 · 同步</title>
+  </head>
+  <body>
+    <main id="preview" data-first-sync>
+      <header><strong>极轻笔记</strong><button id="close" hidden>×</button></header>
+      <h1></h1>
+      <p id="intro"></p>
+      <section>
+        <div class="row"><strong id="account">Puter</strong><button id="connect" disabled></button></div>
+        <div id="options" hidden>
+          <label id="target" hidden
+            ><span></span
+            ><select></select
+          ></label>
+          <div class="row">
+            <span id="chosen"></span>
+            <div class="actions">
+              <button id="clear" hidden></button><button id="file"></button><button id="folder"></button>
+            </div>
+          </div>
+          <input hidden type="file" id="files" accept=".md,text/markdown" multiple />
+          <input hidden type="file" id="directory" webkitdirectory multiple />
+          <p id="hint"></p>
+        </div>
+      </section>
+      <div class="row">
+        <span role="status" aria-live="polite" id="status"></span><button id="scan" hidden></button>
+      </div>
+      <div id="results"></div>
+    </main>
+    <script type="module" src="/src/preview-page.ts"></script>
+  </body>
+</html>

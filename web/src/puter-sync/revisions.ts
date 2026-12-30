@@ -26,7 +26,7 @@ const validText = (s: string) =>
   s.length <= 20 * 1024 * 1024 &&
   bytes(s) <= 20 * 1024 * 1024 &&
   !/[\ud800-\udfff]/u.test(s);
-async function digest(s: string) {
+export async function digest(s: string) {
   const data = await crypto.subtle.digest('SHA-256', encode(s));
   return Array.from(new Uint8Array(data), (b) => b.toString(16).padStart(2, '0')).join('');
 }

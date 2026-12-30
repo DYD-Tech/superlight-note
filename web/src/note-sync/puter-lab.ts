@@ -1,0 +1,263 @@
+import type { PuterFS } from '../puter';
+import { scopeOf, type Binding, type Pause } from '../puter-sync/journal.ts';
+import { check, digest, validId } from '../puter-sync/revisions.ts';
+import { TransportError, codeOf, policy } from '../puter-sync/worker.ts';
+import { advance, plan, type Task, type Event } from './policy.ts';
+import { durable } from './durable.ts';
+
+export type Target = Binding & { generation: number };
+function identity(b: Target) {
+  check(Number.isSafeInteger(b.generation) && b.generation >= 0);
+  return JSON.stringify([scopeOf(b), b.generation]);
+}
+export function validate(path: string) {
+  check(
+    path.length <= 1024 &&
+      /\.md$/i.test(path) &&
+      path
+        .split('/')
+        .every((p) => p && p === p.trim() && !p.startsWith('.') && !/[\\:*?"<>|%\x00-\x1f]/.test(p)),
+  );
+}
+const missing = (e: unknown) => ['404', 'subject_does_not_exist'].includes(codeOf(e));
+const exists = (e: unknown) => ['409', 'item_with_same_name_exists', 'conflict'].includes(codeOf(e));
+
+// Supply an account-pinned SDK instance. No global auth, delete or overwrite API.
+export function isolatedPuter(
+  target: Target,
+  fs: Pick<PuterFS, 'read' | 'write'> & Partial<Pick<PuterFS, 'delete' | 'readdir'>>,
+  current: () => Target,
+) {
+  const binding = identity(target);
+  const root = 'sl-lab-' + target.vault + '/';
+  const account = target.account;
+  function guard() {
+    if (identity(current()) !== binding) throw new TransportError('account');
+  }
+  async function call<T>(work: () => Promise<T>) {
+    guard();
+    let timer: number | undefined;
+    try {
+      const result = await Promise.race([
+        work(),
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => reject(new TransportError('timeout')), 30000);
+        }),
+      ]);
+      guard();
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function location(path: string) {
+    if (path.startsWith('notes/')) validate(path.slice(6));
+    else check(/^sync\/[a-f0-9]{32}\.(md|json|history|intent|done)$/.test(path));
+    return root + path;
+  }
+  async function read(path: string) {
+    const value = await call(() => fs.read(location(path)));
+    if (typeof value === 'string') return value;
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await value.arrayBuffer());
+  }
+  async function create(path: string, text: string) {
+    const dest = location(path);
+    const options = { overwrite: false, dedupeName: false, createMissingParents: true };
+    const result = await call(() => fs.write(dest, text, options));
+    if (result.path !== dest && !result.path?.endsWith('/' + dest)) throw new TransportError('integrity');
+  }
+  async function inventory() {
+    check(fs.readdir);
+    const items = await call(() => fs.readdir!(root + 'sync'));
+    const names = items.map((f) => {
+      check(!f.isDir && !f.is_dir);
+      return location('sync/' + f.name).slice(root.length);
+    });
+    check(new Set(names).size === names.length);
+    return names.sort();
+  }
+  async function retire(id: string, expected: string) {
+    check(validId(id) && fs.delete);
+    const path = 'sync/' + id + '.history';
+    check((await digest(await read(path))) === expected);
+    await call(() => fs.delete!(location(path), { recursive: false }));
+  }
+  return { account, binding, guard, read, create, inventory, retire };
+}
+
+type Job = Task & {
+  path: string;
+  text: string;
+  base: string | null;
+  suppliedBase: string | null;
+  created: number;
+  failures: number;
+  pause?: Pause;
+};
+type Store = Job | { limit: Pause };
+type Cloud = ReturnType<typeof isolatedPuter>;
+const uuid = () => crypto.randomUUID().replaceAll('-', '');
+export async function openLabQueue(cloud: Cloud) {
+  const db = await durable<Store>('sl-isolated-puter-queue-v1');
+  const rateKey = 'rate:' + cloud.account;
+  const locked = <T>(fn: () => Promise<T>) => navigator.locks.request('sl-queue:' + cloud.account, fn);
+  async function list() {
+    return (await db.all())
+      .filter((x): x is Job => 'key' in x && x.key.binding === cloud.binding)
+      .sort(
+        (a, b) => a.path.localeCompare(b.path, 'en', { sensitivity: 'variant' }) || a.key.edit - b.key.edit,
+      );
+  }
+  async function enqueue(path: string, text: string, edit: number, base: string | null) {
+    validate(path);
+    check(
+      Number.isSafeInteger(edit) && edit >= 0 && typeof text === 'string' && !/[\ud800-\udfff]/u.test(text),
+    );
+    check(base === null || /^[a-f0-9]{64}$/.test(base));
+    const expected = await digest(text);
+    return navigator.locks.request('sl-enqueue:' + cloud.binding, async () => {
+      cloud.guard();
+      const jobs = (await list()).filter((j) => j.path === path);
+      const same = jobs.find((j) => j.key.edit === edit);
+      if (same) {
+        check(same.expected === expected && same.suppliedBase === base);
+        return same.key;
+      }
+      check(jobs.every((j) => j.key.edit < edit));
+      // Another edit can arrive while a new note is being created. It may never issue a second create.
+      const predecessor = jobs.at(-1);
+      const baseline =
+        base ?? (predecessor?.plan === 'create_only' ? predecessor.expected : (predecessor?.base ?? null));
+      const key = { binding: cloud.binding, operation: uuid(), edit };
+      const job: Job = {
+        key,
+        path,
+        text,
+        base: baseline,
+        suppliedBase: base,
+        expected,
+        created: Date.now(),
+        state: 'queued',
+        plan: plan(null, baseline, expected, baseline, true),
+        failures: 0,
+      };
+      check(job.plan === 'create_only' || job.plan === 'stage_only');
+      await db.put(key.operation, job);
+      return key;
+    });
+  }
+  async function process(job: Job) {
+    const { key, path, text, expected, base } = job;
+    const id = key.operation;
+    const record = 'sync/' + id + '.json',
+      body = 'sync/' + id + '.md',
+      dest = 'notes/' + path;
+    const meta = JSON.stringify({ v: 1, key, path, expected, base });
+    async function move(event: Event, observed?: string) {
+      const next = advance(job, key, event, observed);
+      check(next !== job);
+      const updated = { ...job, ...next, pause: undefined };
+      await db.put(id, updated);
+      job = updated;
+    }
+    async function immutable(name: string, value: string) {
+      try {
+        check((await cloud.read(name)) === value);
+        return;
+      } catch (e) {
+        if (!missing(e)) throw e;
+      }
+      try {
+        await cloud.create(name, value);
+      } catch (e) {
+        if (!exists(e)) throw e;
+      }
+      check((await cloud.read(name)) === value);
+    }
+    try {
+      cloud.guard();
+      validate(path);
+      check(
+        validId(id) &&
+          key.binding === cloud.binding &&
+          (await digest(text)) === expected &&
+          job.plan === plan(null, base, expected, base, true),
+      );
+      if (job.state === 'paused') await move('resume');
+      if (job.state === 'queued') await move('start');
+      if (job.state === 'staging') {
+        await immutable(body, text);
+        await immutable(record, meta);
+        if (job.plan === 'stage_only') {
+          try {
+            const observed = await digest(await cloud.read(dest));
+            if (observed !== base) {
+              await move('diverged');
+              return;
+            }
+          } catch (e) {
+            if (!missing(e)) throw e;
+            await move('diverged');
+            return;
+          }
+        }
+        await move('snapshot_ok', expected);
+        if (job.plan === 'stage_only') return;
+      }
+      if (job.state === 'sending') await move('timeout');
+      check((await cloud.read(record)) === meta && (await cloud.read(body)) === text);
+      if (job.state === 'staged') {
+        try {
+          await cloud.read(dest);
+          await move('diverged');
+          return;
+        } catch (e) {
+          if (!missing(e)) throw e;
+        }
+        await move('dispatch');
+        try {
+          await cloud.create(dest, text);
+        } catch (e) {
+          if (exists(e)) {
+            await move('diverged');
+            return;
+          }
+          throw e;
+        }
+        await move('receipt');
+      }
+      const observed = await digest(await cloud.read(dest));
+      cloud.guard();
+      await move('readback_ok', observed);
+    } catch (e) {
+      const failures = job.failures + 1;
+      const retry = (e as { retryAfterMs?: number })?.retryAfterMs;
+      const pause = policy(
+        typeof retry === 'number' ? new TransportError(codeOf(e), retry) : e,
+        failures,
+        Date.now(),
+      );
+      const next = advance(job, key, 'pause');
+      if (pause.reason === 'rate') await db.put(rateKey, { limit: pause });
+      await db.put(id, { ...job, ...next, pause, failures });
+    }
+  }
+  async function run(resume = false) {
+    return locked(async () => {
+      cloud.guard();
+      const blocked = new Set<string>();
+      for (const job of await list()) {
+        const gate = await db.get(rateKey);
+        if (gate && 'limit' in gate && (gate.limit.until ?? 0) > Date.now()) break;
+        if (job.state === 'verified' || (job.state === 'staged' && job.plan === 'stage_only')) continue;
+        if (blocked.has(job.path)) continue;
+        blocked.add(job.path);
+        if (job.state === 'conflict') continue;
+        if (job.pause && (job.pause.until === null ? !resume : job.pause.until > Date.now())) continue;
+        await process(job);
+      }
+      return list();
+    });
+  }
+  return { enqueue, list, run, close: db.close };
+}
