@@ -22,6 +22,19 @@ window.noteTarget = (() => {
     close.onclick = () => dialog.close()
     const stateId = crypto.randomUUID()
     let id, timer, revision, candidate, live, confirming, rollback
+    let transfer, batch
+    function sendBatch(message) {
+      if(batch && !message.startsWith('note-first-revoke:')){
+        clearTimeout(timer)
+        const request=batch
+        timer=setTimeout(()=>current?.receive(request+':error'),12000)
+      }
+      if(window.NoteBatch) {
+        window.NoteBatch.onmessage=e=>current?.receive(e.data)
+        window.NoteBatch.postMessage(message)
+      }
+      else if(!window.SuperlightNotes) send(message)
+    }
     const back = document.createElement('button')
     back.type='button'
     back.hidden=true
@@ -31,6 +44,9 @@ window.noteTarget = (() => {
     warning.className='note-dialog-copy'
     body.append(warning)
     function stop() {
+      const previous=batch
+      transfer=batch=null
+      if(previous) sendBatch('note-first-revoke:'+previous)
       clearTimeout(timer)
       if (id) send('note-first-cancel:'+id)
       id = null
@@ -51,6 +67,20 @@ window.noteTarget = (() => {
     }
     select.onchange()
     go.onclick = () => {
+      if(transfer){
+        if(!confirming){
+          confirming=true
+          warning.textContent=t('将上传仅本地的笔记、下载仅云端的笔记。已删除的笔记可能重新出现。不会覆盖同名文件。','Upload local-only notes and download cloud-only notes. Deleted files may reappear. No replacement.')
+          go.textContent=t('确认收发','Confirm')
+          return
+        }
+        batch=crypto.randomUUID()
+        go.disabled=true
+        close.textContent=t('取消','Cancel')
+        status.textContent=t('正在核对授权…','Checking access…')
+        sendBatch('note-first-grant:'+batch+'|'+JSON.stringify({generation:Number(revision),account:live.slice(6),items:transfer}))
+        return
+      }
       if (select.value==='legacy'){openCloud(null);return}
       if (select.value==='off' || candidate) {
         if(!revision || revision==='invalid') return
@@ -79,6 +109,24 @@ window.noteTarget = (() => {
       close: () => dialog.close(),
       receive(data) {
         const [job, payload] = data.split(':')
+        if(batch && job===batch){
+          clearTimeout(timer)
+          if(payload==='granted'){
+            if(!window.NoteBatch)openCloud('batch-'+batch)
+            status.textContent=t('正在同步…','Syncing…')
+          }
+          if(payload==='granted'||payload==='running'){
+            timer=setTimeout(()=>sendBatch('note-first-status:'+batch),750)
+            return
+          }
+          const count=transfer.length
+          stop()
+          close.textContent=t('关闭','Close')
+          go.textContent=t('重新比较','Compare again')
+          status.textContent=payload.startsWith('done|')?t('已核验 ','Verified ')+payload.slice(5)+' / '+count:t('同步未完成，请重新比较。','Sync incomplete. Compare again.')
+          if(payload.startsWith('done|'))send('note-tree')
+          return
+        }
         if ((job===stateId || job===id) && payload?.startsWith('state|')) {
           const [,rev,active,previous]=payload.split('|')
           revision=rev
@@ -160,7 +208,11 @@ window.noteTarget = (() => {
           warning.textContent=t('账号或目录与上次不同，未切换。','Different account or folder. Target unchanged.')
           blocked=true
         }
-        if(!blocked && !lists[0].length && target!==live && revision && revision!=='invalid'){
+        if(!blocked && !lists[0].length && target===live && target.startsWith('puter-') &&
+           (window.NoteBatch||!window.SuperlightNotes) && (lists[2].length||lists[3].length)){
+          transfer=rows.filter(([,a,b])=>!!a!==!!b).map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
+          go.textContent=t('收发新笔记','Transfer new notes')
+        }else if(!blocked && !lists[0].length && target!==live && revision && revision!=='invalid'){
           candidate=target
           go.textContent=t('使用此目标','Use target')
         }else{
@@ -177,7 +229,8 @@ window.noteTarget = (() => {
         })
       }
     }
-    dialog.onclose = () => { stop(); current = null; dialog.remove() }
+    window.addEventListener('pagehide',stop)
+    dialog.onclose = () => { window.removeEventListener('pagehide',stop);stop(); current = null; dialog.remove() }
     document.body.append(dialog)
     dialog.showModal()
     send('note-first-state:'+stateId)

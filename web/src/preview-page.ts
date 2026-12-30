@@ -14,6 +14,7 @@ const connect = button('#connect'),
   select = $<HTMLSelectElement>('select');
 const route = new URLSearchParams(location.search);
 const first = document.getElementById('preview')?.hasAttribute('data-first-sync') === true;
+const batch=first && route.get('host')==='browser' && /^#batch-[a-f0-9-]{36}$/.test(location.hash) ? location.hash.slice(7) : '';
 const device = first && route.get('host') !== 'browser' && route.get('local') === 'device';
 const ticket = first && route.get('host') === 'browser' && /^[a-f0-9-]{36}$/.test(location.hash.slice(1)) ? location.hash.slice(1) : '';
 const title = first ? t('笔记同步', 'Note sync') : t('笔记迁移预览', 'Note migration preview');
@@ -323,7 +324,31 @@ window.addEventListener('pagehide', () => {
 reset();
 busy(false);
 if (parent !== window) parent.postMessage('note-preview-ready', 'https://app.superlight');
-if (first && route.get('host') !== 'browser') {
+if(batch){
+  const ctrl=new AbortController();
+  active=ctrl;
+  connect.hidden=true;
+  $('#options').hidden=true;
+  $('#intro').textContent=t('只收发本次确认的新笔记，不替换已有文件。','Only confirmed new notes will be transferred. Existing files are preserved.');
+  status.textContent=t('正在同步…','Syncing…');
+  const stop=document.createElement('button');
+  stop.textContent=t('取消','Cancel');
+  status.after(stop);
+  const abort=()=>{
+    ctrl.abort();
+    const w=window as any;
+    (w.NoteDigest??w.__slBridge)?.postMessage('note-rpc:'+batch+':'+JSON.stringify([0,'cancel',-1,'','']));
+  };
+  stop.onclick=abort;
+  window.addEventListener('pagehide',abort,{once:true});
+  void Promise.all([loadPuter(),import('./note-sync/host')]).then(async ([p,m])=>{
+    const [done,total]=await m.transfer(p,batch,ctrl.signal);
+    status.textContent=t('已核验 ','Verified ')+done+' / '+total+t('，请返回笔记。','. Return to notes.');
+  }).catch(()=>{
+    status.textContent=ctrl.signal.aborted?t('已取消','Cancelled'):t('同步未完成，请返回笔记重新比较。','Sync incomplete. Compare again from notes.');
+    abort();
+  }).finally(()=>{stop.remove();window.removeEventListener('pagehide',abort);active=undefined});
+}else if (first && route.get('host') !== 'browser') {
   const field = document.createElement('label'), target = document.createElement('select');
   field.append(t('预览目标','Preview target'), target);
   target.add(new Option(t('关闭','Off'), 'off'));

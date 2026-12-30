@@ -6,7 +6,7 @@ import { advance, plan, type Task, type Event } from './policy.ts';
 import { durable } from './durable.ts';
 
 export type Target = Binding & { generation: number };
-function identity(b: Target) {
+export function identity(b: Target) {
   check(Number.isSafeInteger(b.generation) && b.generation >= 0);
   return JSON.stringify([scopeOf(b), b.generation]);
 }
@@ -28,8 +28,33 @@ export function isolatedPuter(
   fs: Pick<PuterFS, 'read' | 'write'> & Partial<Pick<PuterFS, 'delete' | 'readdir'>>,
   current: () => Target,
 ) {
+  return transport(target, fs, current, 'sl-lab-' + target.vault + '/', 'sync/');
+}
+
+// The caller must pin both the session and the already verified auxiliary namespace.
+// An arbitrary account-global SDK object must never be treated as an active binding.
+export function boundPuter(
+  target:Target,
+  fs:Pick<PuterFS,'read'|'write'> & { current(): Binding },
+  current:()=>Target,
+) {
+  const scope=scopeOf(target);
+  const {account,binding,guard,read,create}=transport(target,fs,()=>{
+    const active=current();
+    if(scopeOf(fs.current())!==scope) throw new TransportError('account');
+    return active;
+  },'','sync/v1/'+target.vault+'/');
+  return {account,binding,guard,read,create};
+}
+
+function transport(
+  target: Target,
+  fs: Pick<PuterFS, 'read' | 'write'> & Partial<Pick<PuterFS, 'delete' | 'readdir'>>,
+  current: () => Target,
+  root:string,
+  aux:string,
+) {
   const binding = identity(target);
-  const root = 'sl-lab-' + target.vault + '/';
   const account = target.account;
   function guard() {
     if (identity(current()) !== binding) throw new TransportError('account');
@@ -53,7 +78,7 @@ export function isolatedPuter(
   function location(path: string) {
     if (path.startsWith('notes/')) validate(path.slice(6));
     else check(/^sync\/[a-f0-9]{32}\.(md|json|history|intent|done)$/.test(path));
-    return root + path;
+    return root + (path.startsWith('sync/') ? aux + path.slice(5) : path);
   }
   async function read(path: string) {
     const value = await call(() => fs.read(location(path)));
@@ -98,26 +123,35 @@ type Store = Job | { limit: Pause };
 type Cloud = ReturnType<typeof isolatedPuter>;
 const uuid = () => crypto.randomUUID().replaceAll('-', '');
 export async function openLabQueue(cloud: Cloud) {
-  const db = await durable<Store>('sl-isolated-puter-queue-v1');
+  return openOutbox(cloud, 'sl-isolated-puter-queue-v1');
+}
+export type SyncCloud = Pick<Cloud,'account'|'binding'|'guard'|'read'|'create'>;
+export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1') {
+  const db = await durable<Store>(database);
   const rateKey = 'rate:' + cloud.account;
   const locked = <T>(fn: () => Promise<T>) => navigator.locks.request('sl-queue:' + cloud.account, fn);
   async function list() {
+    cloud.guard();
     return (await db.all())
       .filter((x): x is Job => 'key' in x && x.key.binding === cloud.binding)
       .sort(
         (a, b) => a.path.localeCompare(b.path, 'en', { sensitivity: 'variant' }) || a.key.edit - b.key.edit,
       );
   }
-  async function enqueue(path: string, text: string, edit: number, base: string | null) {
+  async function enqueue(path: string, text: string, edit: number, base: string | null, confirmed=false) {
     validate(path);
     check(
       Number.isSafeInteger(edit) && edit >= 0 && typeof text === 'string' && !/[\ud800-\udfff]/u.test(text),
     );
     check(base === null || /^[a-f0-9]{64}$/.test(base));
     const expected = await digest(text);
-    return navigator.locks.request('sl-enqueue:' + cloud.binding, async () => {
+    return locked(async () => {
       cloud.guard();
       const jobs = (await list()).filter((j) => j.path === path);
+      // A fresh approval may resume the identical pending create, never a different edit.
+      const pending=jobs.find(j=>j.state!=='verified');
+      if(confirmed && pending?.plan==='create_only' && pending.expected===expected &&
+         pending.suppliedBase===base && pending.state!=='conflict') return pending.key;
       const same = jobs.find((j) => j.key.edit === edit);
       if (same) {
         check(same.expected === expected && same.suppliedBase === base);
@@ -242,16 +276,25 @@ export async function openLabQueue(cloud: Cloud) {
       await db.put(id, { ...job, ...next, pause, failures });
     }
   }
-  async function run(resume = false) {
+  async function limited() {
+    const gate = await db.get(rateKey);
+    return !!gate && 'limit' in gate && (gate.limit.until ?? 0) > Date.now();
+  }
+  async function limit(pause: Pause) {
+    await db.put(rateKey, {limit: pause});
+  }
+  async function run(resume = false, signal?: AbortSignal, approved?: ReadonlySet<string>) {
     return locked(async () => {
       cloud.guard();
       const blocked = new Set<string>();
       for (const job of await list()) {
-        const gate = await db.get(rateKey);
-        if (gate && 'limit' in gate && (gate.limit.until ?? 0) > Date.now()) break;
+        if (signal?.aborted) break;
+        cloud.guard();
+        if (await limited()) break;
         if (job.state === 'verified' || (job.state === 'staged' && job.plan === 'stage_only')) continue;
         if (blocked.has(job.path)) continue;
         blocked.add(job.path);
+        if (approved && !approved.has(job.key.operation)) continue;
         if (job.state === 'conflict') continue;
         if (job.pause && (job.pause.until === null ? !resume : job.pause.until > Date.now())) continue;
         await process(job);
@@ -259,5 +302,5 @@ export async function openLabQueue(cloud: Cloud) {
       return list();
     });
   }
-  return { enqueue, list, run, close: db.close };
+  return { enqueue, list, run, limited, limit, close: db.close };
 }

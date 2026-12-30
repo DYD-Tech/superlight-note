@@ -194,6 +194,95 @@ try {
   });
   assert.equal(await page.evaluate(() => window.writes), 7);
   await page.evaluate(async () => {
+    const {openBoundTransfers,dispatchHostBatch}=await import('/lab.js');
+    const check=(value)=>{if(!value)throw Error('transfer invariant')};
+    const binding={...target,account:'isolated-bidirectional',generation:1};
+    const files=new Map([['notes/seed.md','seed'],['notes/edit.md','seed'],['notes/busy.md','seed']]);
+    const local=new Map([['busy.md','changed locally']]);
+    const session={
+      current:()=>binding,
+      async read(path){ if(!files.has(path))throw {code:'404'};return files.get(path) },
+      async write(path,text,options){
+        check(path.startsWith('sync/v1/'+binding.vault+'/')||path==='notes/create.md');
+        check(!files.has(path)&&options.overwrite===false&&options.dedupeName===false);
+        files.set(path,text);return {path};
+      }
+    };
+    const replica={
+      async read(path){return local.get(path)??null},
+      async createExclusive(path,text){check(!local.has(path));local.set(path,text)}
+    };
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('seed'))),b=>b.toString(16).padStart(2,'0')).join('');
+    let q=await openBoundTransfers(binding,session,()=>binding,replica);
+    await q.receive('seed.md',hash);
+    await q.receive('busy.md',hash);
+    await q.send('create.md','new',1,null);
+    await q.send('edit.md','next',2,hash);
+    await q.run(false,AbortSignal.abort());
+    check(!local.has('seed.md')&&!files.has('notes/create.md'));
+    q.close();
+    q=await openBoundTransfers(binding,session,()=>binding,replica);
+    const r=await q.run();
+    check(r.sent.some(j=>j.state==='verified')&&r.sent.some(j=>j.state==='staged'));
+    check(r.received.some(j=>j.state==='verified')&&r.received.some(j=>j.state==='conflict'));
+    check(files.get('notes/edit.md')==='seed'&&local.get('seed.md')==='seed'&&local.get('busy.md')==='changed locally');
+    const count=files.size;
+    await q.run();
+    check(files.size===count);
+    binding.generation++;
+    await q.run().then(()=>check(false),()=>{});
+    q.close();
+    let reads=0;
+    const limited={...session,async read(){reads++;throw {code:'429',retryAfterMs:60000}}};
+    q=await openBoundTransfers(binding,limited,()=>binding,replica);
+    await q.receive('new.md',hash);
+    await q.send('another.md','local',3,null);
+    await q.run();
+    q.close();
+    q=await openBoundTransfers(binding,limited,()=>binding,replica);
+    await q.run(true);
+    check(reads===1);
+    q.close();
+    binding.account='isolated-confirmed';
+    await openBoundTransfers(binding,{...session,current:()=>({...binding,account:'other'})},
+      ()=>binding,replica).then(()=>check(false),()=>{});
+    binding.generation++;
+    files.delete('notes/create.md');
+    local.delete('seed.md');
+    local.set('create.md','seed');
+    q=await openBoundTransfers(binding,session,()=>binding,replica);
+    await q.send('old.md','not approved',1,null);
+    await q.receive('edit.md',hash);
+    const row=(path,source='local',h=hash)=>({path,source,hash:h,bytes:4});
+    const batch={target:binding,edit:2,complete:true,approved:[
+      {path:'create.md',direction:'send',expected:hash},{path:'busy.md',direction:'send',expected:hash},
+      {path:'seed.md',direction:'receive',expected:hash}],rows:[row('skipped.md'),
+      {path:'empty',source:'legacy',bytes:0,hash:null,issue:'folder'},
+      row('create.md'),row('seed.md','legacy'),row('busy.md'),row('different.md'),
+      row('different.md','legacy','a'.repeat(64))]};
+    for(const invalid of [{complete:false},{target:{...binding,generation:0}},
+      {approved:[{path:'seed.md',direction:'send',expected:hash}]},
+      {approved:[{path:'create.md',direction:'send',expected:'a'.repeat(64)}]},
+      {rows:[...batch.rows,row('CREATE.md')]}]) {
+      await q.dispatch({...batch,...invalid}).then(()=>check(false),()=>{});
+    }
+    for(let attempt=0;attempt<2;attempt++){
+      if(attempt===1)local.delete('seed.md');
+      const done=await dispatchHostBatch(batch,session,{
+        current:()=>binding,signal:new AbortController().signal,
+        readApproved:i=>replica.read(batch.approved[i].path),
+        receiveApproved:(i,text)=>{check(i===2);return replica.createExclusive('seed.md',text)}
+      });
+      check(done.sent.length===1&&done.sent[0].state==='verified');
+      check(done.received.length===1&&done.received[0].state==='verified');
+      check(local.get('seed.md')==='seed');
+      check(done.stale[0]==='busy.md'&&done.conflicts[0]==='different.md');
+      check(!files.has('notes/old.md')&&!local.has('edit.md'));
+    }
+    q.close();
+  });
+  console.log('PASS bound transfers: restart, cancel, receive, local conflict, exclusive send, stage, replay and stale binding');
+  await page.evaluate(async () => {
     const { review, checkpoint, openCleanup, preview, restoreHistory, recoverCopy } =
       await import('/lab.js');
     target.generation--;
