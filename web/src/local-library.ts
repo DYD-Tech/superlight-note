@@ -2,6 +2,7 @@ import { protectDrafts } from './local-drafts';
 import { remember } from './note-sync/local-history';
 import './local.css';
 import { LocalVault, picker, tr, decode } from './local-vault';
+import './auto-sync.js';
 import { LAST_NOTE_KEY, type NotesSession } from './notes-session';
 import { entryName, validateEntryName } from './note-name';
 import type { Dialogs } from './dialogs';
@@ -48,12 +49,14 @@ export async function localLibrary(
   let vault = await LocalVault.device();
   const app = document.getElementById('app')!;
   let busy = false;
+  let automatic:ReturnType<typeof window.slNoteAuto.start>|undefined;
   function notify(text: string) {
     dialogs.ask(tr('本地笔记', 'Local notes'), text, tr('关闭', 'Close'), () => {});
   }
   function run(work: () => Promise<void>) {
     if (busy) return;
     busy = true;
+    automatic?.stop();
     void work()
       .catch((e) => {
         if (e?.name === 'AbortError') return;
@@ -68,6 +71,7 @@ export async function localLibrary(
       })
       .finally(() => {
         busy = false;
+        automatic?.wake();
         app.inert = false;
       });
   }
@@ -161,6 +165,26 @@ export async function localLibrary(
     notify(
       tr('无法启用崩溃恢复。请及时导出修改。', 'Crash recovery unavailable. Export changes regularly.'),
     );
+  automatic=window.slNoteAuto.start(
+    ()=>!busy&&!vault.external&&!session.snapshot().dirty&&!session.snapshot().conflict&&session.snapshot().syncState!=='running',
+    async(config,signal,valid)=>{
+      const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('sl-device-sync-revoke');
+      if(channel)channel.onmessage=()=>automatic?.stop();
+      try{
+        const {background}=await import('./note-sync/background');
+        return await background(config,signal,valid,pulls=>setTimeout(async()=>{
+          if(!valid())return;
+          const rel=session.snapshot().currentRel;
+          const current=session.currentMarkdown;
+          if(rel&&pulls.includes(rel)&&current&&!current.dirty){
+            const entry=await vault.readEntry(rel).catch(()=>null);
+            if(entry&&valid()&&session.snapshot().currentRel===rel&&entry.raw!==current.raw)await session.reloadCurrent();
+          }
+          if(valid())void session.sync();
+        },0));
+      }finally{channel?.close()}
+    });
+  window.addEventListener('sl-device-saved',()=>automatic?.edit());
   function importFiles() {
     const input = document.createElement('input');
     input.type = 'file';

@@ -53,7 +53,7 @@ export async function deviceFiles(signal: AbortSignal) {
       if (handle.kind === 'directory') await walk(handle as FileSystemDirectoryHandle, path + '/');
       else if (/\.md$/i.test(path)) {
         const f = await (handle as FileSystemFileHandle).getFile();
-        files.push(new File([f],path));
+        files.push(new File([f],path,{lastModified:f.lastModified}));
       }
     }
   }

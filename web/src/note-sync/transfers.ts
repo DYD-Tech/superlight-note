@@ -5,6 +5,7 @@ import { identity, openOutbox, validate, boundPuter, type Target, type SyncCloud
 import type { Pause } from '../puter-sync/journal.ts';
 import { compareFirst } from './first-preview.ts';
 import type { Row } from '../puter-sync/preview.ts';
+import type { Publish } from './publish.ts';
 
 // The host owns the root and the atomic create operation. Never expose arbitrary paths to a remote document.
 export interface LocalReplica {
@@ -31,9 +32,11 @@ function validHistory(job:Incoming) {
       new Set(job.approvals).size===job.approvals.length)));
 }
 
+export type Approval={path:string; direction:'send'|'receive'|'stage'|'push'; expected:string;base?:string}
 type Confirmation = {
   target: Target; complete: boolean; rows: Row[]; edit: number; approval?: string;
-  approved: { path:string; direction:'send'|'receive'; expected:string }[];
+  approved: Approval[];
+  publish?: Publish;
 };
 
 // A host keeps the approved paths and fingerprints under a short-lived ticket.
@@ -196,13 +199,36 @@ export async function openTransfers(cloud: SyncCloud, local: LocalReplica, store
     const index=new Map(rows.map(row=>[row.path,row]));
     const upload=new Set(report.upload), download=new Set(report.download);
     const selected=new Set<string>();
-    for(const {path,direction,expected} of confirmation.approved) {
+    const localHashes=new Map(rows.filter(r=>r.source==='local').map(r=>[r.path,r.hash]));
+    const remoteHashes=new Map(rows.filter(r=>r.source==='legacy').map(r=>[r.path,r.hash]));
+    for(const {path,direction,expected,base} of confirmation.approved) {
+      if(direction==='stage'||direction==='push'){
+        check(direction!=='push'||!!confirmation.publish);
+        check(!selected.has(path)&&!!base&&hash.test(base)&&expected!==base&&
+          localHashes.get(path)===expected&&remoteHashes.get(path)===base);
+        selected.add(path);
+        continue;
+      }
       check(!selected.has(path) && index.get(path)?.hash===expected &&
         (direction==='send'?upload.has(path):direction==='receive' && download.has(path)));
       selected.add(path);
     }
     const ids=new Set<string>();
+    const pushes=new Set<string>();
     const stale:string[]=[];
+    for(const {path,direction,expected,base} of confirmation.approved){
+      if(direction!=='stage'&&direction!=='push')continue;
+      signal?.throwIfAborted();
+      const text=await local.read(path);
+      if(text===null||await digest(text)!==expected||await digest(await cloud.read('notes/'+path))!==base){
+        stale.push(path);
+        continue;
+      }
+      signal?.throwIfAborted();
+      const key=await outgoing.enqueue(path,text,edit,base!,true,undefined,direction==='push');
+      ids.add(key.operation);
+      if(direction==='push')pushes.add(key.operation);
+    }
     for(const path of report.upload) {
       if(!selected.has(path)) continue;
       signal?.throwIfAborted();
@@ -221,6 +247,11 @@ export async function openTransfers(cloud: SyncCloud, local: LocalReplica, store
       ids.add(await receive(path,index.get(path)!.hash!,true,confirmation.approval));
     }
     const result=await run(true,signal,ids);
+    for(const job of result.sent){
+      if(!pushes.has(job.key.operation)||job.state!=='staged')continue;
+      signal?.throwIfAborted();
+      job.state=await outgoing.publish(job.key.operation,confirmation.publish!,path=>local.read(path));
+    }
     return {stale,conflicts:report.conflict,
       received:result.received.filter(job=>ids.has(job.id)).map(({path,state})=>({path,state})),
       sent:result.sent.filter(job=>ids.has(job.key.operation)).map(({path,state})=>({path,state}))};

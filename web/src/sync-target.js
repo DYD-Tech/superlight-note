@@ -1,8 +1,98 @@
 // Native notes pages only. Only the host persists a confirmed binding.
 window.noteTarget = (() => {
   let current
+  let scheduler, waiting
+  function background(send,ready,onUpdated){
+    const auto=window.slNoteAuto
+    const android=window.NoteBatch
+    if (!auto || (window.SuperlightNotes && !android)) return
+    const batch=message=>{
+      if(!android)return send(message)
+      android.onmessage=e=>waiting?.(e.data)
+      android.postMessage(message)
+    }
+    scheduler=auto.start(()=>!current && ready(),async(config,signal,valid)=>{
+      const id=crypto.randomUUID()
+      const quiet=value=>android?android.postMessage('note-auto:'+value):send('note-auto:'+value)
+      function request(action){
+        return new Promise((resolve,reject)=>{
+          const abort=()=>{waiting=null;reject(Error('interrupted'))}
+          signal.throwIfAborted()
+          signal.addEventListener('abort',abort,{once:true})
+          waiting=data=>{
+            if(!data.startsWith(id+':'))return
+            const payload=data.slice(id.length+1)
+            if(payload==='wait'||payload==='running'){
+              const listener=waiting
+              setTimeout(()=>{
+                if(waiting!==listener)return
+                if(!valid())return abort()
+                if(payload==='wait')send('note-first-poll:'+id)
+                else batch('note-first-status:'+id)
+              },450)
+              return
+            }
+            waiting=null
+            signal.removeEventListener('abort',abort)
+            if(payload==='error'||!valid())reject(Error('interrupted'))
+            else resolve(payload)
+          }
+          action()
+        })
+      }
+      let granted=false
+      try{
+        const [,rev,target,,root='']= (await request(()=>send('note-first-state:'+id))).split('|')
+        if(config.scope!==rev+'|'+target+'|'+root || !target.startsWith('puter-'))return
+        const response=await request(()=>{
+          if(!android)send('note-first-local:'+id+'|auto')
+          quiet(id+'.'+target.slice(6))
+        })
+        quiet('stop')
+        const [kind,remote,local,cloud]=response.split('|')
+        if(kind!=='ready'||target!==remote||!cloud)throw Error('account')
+        const rows=merge(local,cloud)
+        const plan=auto.plan(config,rows,config.receiveEdits===true)
+        const {items}=plan
+        if(!config.receiveEdits)plan.review ||= rows.some(([,a,b])=>a&&b&&a!==b)
+        if(!items.length)return auto.complete(config,plan)
+        const grant='note-first-grant:'+id+'|'+JSON.stringify({generation:Number(rev),account:target.slice(6),root,items})
+        granted=true
+        const result=await request(()=>batch(android?'auto-'+grant:grant))
+        if(result!=='granted')throw Error('grant')
+        const done=await request(()=>{quiet('batch-'+id);batch('note-first-status:'+id)})
+        if(done!=='done|'+items.length)throw Error('incomplete')
+        const updated=items.filter(i=>i.direction==='pull'||i.direction==='match').map(i=>i.path)
+        if(updated.length||items.some(i=>i.direction==='receive'))send('note-tree')
+        if(updated.length&&valid())onUpdated?.(updated)
+        return auto.complete(config,plan)
+      }finally{
+        waiting=null
+        quiet('stop')
+        if(granted){
+          if(android)android.postMessage('note-first-revoke:'+id)
+          else send('note-first-revoke:'+id)
+        }
+        send('note-first-cancel:'+id)
+      }
+    })
+  }
+  function merge(local,cloud){
+    const rows=JSON.parse(decodeURIComponent(local))
+    const [,remote]=JSON.parse(decodeURIComponent(cloud))
+    const byPath=new Map(rows.map(row=>[row[0],row]))
+    for(const [path,hash,issue] of remote){
+      if(issue==='folder')continue
+      const row=byPath.get(path)
+      if(issue||!/^[a-f0-9]{64}$/.test(hash)||row?.[2])throw Error('review')
+      if(row)row[2]=hash
+      else rows.push([path,'',hash])
+    }
+    return rows
+  }
   function show(zh, send, openCloud) {
     if (current) return current.close()
+    scheduler?.stop()
     const t = (cn,en) => zh ? cn : en
     const dialog = document.createElement('dialog')
     dialog.className = 'note-panel note-dialog'
@@ -21,7 +111,7 @@ window.noteTarget = (() => {
     close.textContent = t('关闭','Close')
     close.onclick = () => dialog.close()
     const stateId = crypto.randomUUID()
-    let id, timer, revision, candidate, live, confirming, rollback
+    let id, timer, revision, candidate, live, confirming, rollback, root
     let transfer, batch
     function sendBatch(message) {
       if(batch && !message.startsWith('note-first-revoke:')){
@@ -40,10 +130,32 @@ window.noteTarget = (() => {
     back.hidden=true
     back.className='note-dialog-copy'
     info.after(back)
+    const auto=window.slNoteAuto
+    const toggle=document.createElement('button')
+    toggle.type='button'
+    toggle.hidden=true
+    back.after(toggle)
+    function automatic(rows){
+      toggle.hidden=true
+      if(!auto||!scheduler||!live?.startsWith('puter-')||!navigator.locks)return
+      const scope=revision+'|'+live+'|'+root
+      const enabled=auto.read()?.scope===scope
+      if(!enabled&&!rows)return
+      toggle.hidden=false
+      toggle.textContent=enabled?t('关闭自动同步','Turn off automatic sync'):t('开启双向自动同步','Enable two-way sync')
+      toggle.onclick=()=>{
+        try{
+          if(enabled)auto.disable()
+          else if(confirm(t('开启双向自动同步？两端一致的笔记以后只在一端修改时，会先备份再更新另一端。请勿同时用其他程序编辑同一文件，否则可能丢失修改。改名可能产生副本。','Enable two-way sync? For matching notes, changes on one side update the other after backup. Editing the same file in another app during sync may lose changes. Renames can create copies.')))auto.enable(scope,rows.map(r=>r[0]),rows,true,true)
+        }catch{warning.textContent=t('无法保存自动同步设置。','Could not save automatic sync settings.')}
+        automatic(rows)
+      }
+    }
     const warning = document.createElement('p')
     warning.className='note-dialog-copy'
     body.append(warning)
     function stop() {
+      automatic()
       const previous=batch
       transfer=batch=null
       if(previous) sendBatch('note-first-revoke:'+previous)
@@ -128,10 +240,14 @@ window.noteTarget = (() => {
           return
         }
         if ((job===stateId || job===id) && payload?.startsWith('state|')) {
-          const [,rev,active,previous]=payload.split('|')
+          const [,rev,active,previous,library='']=payload.split('|')
+          root=library
           revision=rev
           live=active
+          if(job!==stateId && auto?.read())auto.disable()
+          automatic()
           info.textContent=t('当前 · ','Current · ')+label(active)+(rev!=='0' ? t('　上次 · ','  Previous · ')+label(previous) : '')
+          if(!toggle.hidden && auto.read()?.review)info.textContent+=auto.read()?.staged?.length?t(' · 修改已暂存，原件未更新，请核对',' · Edits staged, originals unchanged. Review notes.'):t(' · 请重新比较笔记',' · Review notes')
           back.hidden=rev==='0'||rev==='invalid'
           back.textContent=t('切回上次目标','Switch back')
           back.onclick=()=>{
@@ -204,6 +320,7 @@ window.noteTarget = (() => {
         status.textContent = rows.length ? t('预览完成 · 未写入','Preview complete · No writes') : t('未找到笔记','No notes found')
         status.prepend(user)
         const labels = zh ? ['需检查','同名异文','仅本地','仅云端','内容一致'] : ['Review','Conflicts','Local only','Cloud only','Identical']
+        if(!blocked && !lists[0].length && target===live)automatic(rows)
         if(rollback && rollback!=='legacy' && rollback!==target){
           warning.textContent=t('账号或目录与上次不同，未切换。','Different account or folder. Target unchanged.')
           blocked=true
@@ -230,10 +347,10 @@ window.noteTarget = (() => {
       }
     }
     window.addEventListener('pagehide',stop)
-    dialog.onclose = () => { window.removeEventListener('pagehide',stop);stop(); current = null; dialog.remove() }
+    dialog.onclose = () => { window.removeEventListener('pagehide',stop);stop(); current = null; dialog.remove();scheduler?.wake() }
     document.body.append(dialog)
     dialog.showModal()
     send('note-first-state:'+stateId)
   }
-  return {show, receive: data => current?.receive(data)}
+  return {show,background,edit:()=>scheduler?.edit(),receive:data=>{waiting?.(data);current?.receive(data)}}
 })()

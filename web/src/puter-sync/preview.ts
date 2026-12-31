@@ -1,4 +1,4 @@
-import { heads, load, prepare, validId, type Loaded } from './revisions.ts';
+import { digest, heads, load, prepare, validId, type Loaded } from './revisions.ts';
 import { itemIsDir, type Puter, type PuterFSItem } from '../puter.ts';
 
 type ReadOnly = {
@@ -197,7 +197,24 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
     account(typeof data === 'string' ? encoder.encode(data).length : data.size);
     return typeof data === 'string' ? data : decodeBytes(new Uint8Array(await data.arrayBuffer()));
   }
-  async function markdown(files: File[], firstSync: boolean) {
+  // Short-lived hints only. Manual previews bypass this index. Every transfer
+  // reopens its source and checks the approved bytes before it can commit.
+  type Hint=[string,string,number];
+  async function markdown(files: File[], firstSync: boolean, excluded?:ReadonlySet<string>,
+    index?:{old:Map<string,Hint>;next:Map<string,Hint>}) {
+    const stamp=Date.now();
+    const hit=(key:string,version:string,source:Row['source'],path:string,bytes:number)=>{
+      const hint=index?.old.get(key);
+      if(!version||!hint||hint[0]!==version||!/^([a-f0-9]{64})$/.test(hint[1])||
+          !(stamp>=hint[2]&&stamp-hint[2]<300000))return false;
+      index!.next.set(key,hint);
+      out.push({path,source,bytes,hash:hint[1]});
+      return true;
+    };
+    const save=(key:string,version:string,r:Row)=>{
+      if(version&&r.hash&&!r.issue)index?.next.set(key,[version,r.hash,stamp]);
+      out.push(r);
+    };
     if (files.length > 10000) stop('budget');
     const out: Row[] = [];
     const pending = [''];
@@ -227,6 +244,12 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
           pending.push(path + '/');
           continue;
         }
+        if(excluded?.has(path.normalize('NFC').toLowerCase())) continue;
+        const meta=item as PuterFSItem & {uid?:string;etag?:string};
+        const id=meta.uid??meta.id;
+        const version=id&&item.size!=null&&(meta.etag||meta.modified)
+          ?JSON.stringify([id,item.size,meta.etag,meta.modified]):'';
+        if(hit('r/'+path,version,'legacy',path,bytes))continue;
         let text: string;
         try {
           text = await read('notes/' + path);
@@ -236,7 +259,7 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
           continue;
         }
         if (item.size != null && encoder.encode(text).length !== item.size) stop('incomplete');
-        out.push(await row(path, 'legacy', text, firstSync));
+        save('r/'+path,version,await row(path,'legacy',text,firstSync));
       }
     }
     for (const f of files) {
@@ -252,6 +275,9 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
         });
         continue;
       }
+      if(excluded?.has(path.normalize('NFC').toLowerCase())) continue;
+      const version=f.lastModified?f.lastModified+'/'+f.size:'';
+      if(hit('l/'+path,version,'local',path,f.size))continue;
       account(f.size);
       const bytes = new Uint8Array(await f.arrayBuffer());
       let text: string;
@@ -261,16 +287,32 @@ export function inspection(p: ReadOnly, signal: AbortSignal, progress: (n: numbe
         out.push({ path, source: 'local', bytes: f.size, issue: 'encoding', hash: null });
         continue;
       }
-      out.push(await row(path, 'local', text, firstSync));
+      save('l/'+path,version,await row(path,'local',text,firstSync));
     }
     return out;
   }
-  async function firstPreview(files: File[]) {
-    await who();
-    const rows = await markdown(files, true);
-    await who();
-    check();
-    return rows;
+  async function firstPreview(files: File[], excluded?:ReadonlySet<string>,scope?:string) {
+    const {key}=await who();
+    if(!scope){
+      const rows=await markdown(files,true,excluded);
+      await who();check();return rows;
+    }
+    const {durable}=await import('../note-sync/durable');
+    const db=await durable<{scope:string;entries:[string,Hint][]}>('sl-note-scan-v1').catch(()=>null);
+    const slot=scope==='native'?'native':'device';
+    try{
+      const binding=await digest(JSON.stringify([APP,key,scope]));
+      const previous=await db?.get(slot).catch(()=>undefined);
+      const old=new Map<string,Hint>();
+      if(previous?.scope===binding&&Array.isArray(previous.entries)){
+        for(const v of previous.entries)if(Array.isArray(v)&&Array.isArray(v[1]))old.set(v[0],v[1]);
+      }
+      const index={old,next:new Map<string,Hint>()};
+      const rows=await markdown(files,true,excluded,index);
+      await who();check();
+      await db?.put(slot,{scope:binding,entries:[...index.next]}).catch(()=>{});
+      return rows;
+    }finally{db?.close()}
   }
   async function preview(vault: string, files: File[]) {
     await who();

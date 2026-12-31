@@ -109,7 +109,7 @@ export class LocalVault implements NoteStore {
   private lock<T>(work: () => Promise<T>) {
     return navigator.locks ? navigator.locks.request('sl-note-local-write', work) : work();
   }
-  private async commit(rel: string, handle: FileSystemFileHandle, raw: string, expected: string | null) {
+  private async commit(rel: string, handle: FileSystemFileHandle, raw: string, expected: string | null, active?:()=>boolean) {
     const stream = await handle.createWritable({ mode: 'exclusive' } as FileSystemCreateWritableOptions);
     try {
       const verify = async () => {
@@ -119,6 +119,7 @@ export class LocalVault implements NoteStore {
       await verify();
       await stream.write(raw);
       await verify();
+      if(active&&!active())throw conflict();
       await stream.close();
     } catch (e) {
       await stream.abort().catch(() => {});
@@ -126,7 +127,17 @@ export class LocalVault implements NoteStore {
     }
     const file = await handle.getFile();
     if ((await rawFile(file)) !== raw) throw conflict();
+    if(!active&&!this.external && typeof window!=='undefined') window.dispatchEvent(new Event('sl-device-saved'));
     return { ...meta(file, rel), raw };
+  }
+  applyRemote(rel:string,expected:string,raw:string,active:()=>boolean){
+    return this.lock(async()=>{
+      if(this.external||!active()||!/[.]md$/i.test(rel)||raw.includes('\0'))throw conflict();
+      const handle=await this.file(rel);
+      if(await rawFile(await handle.getFile())!==expected)throw conflict();
+      await remember(rel,'previous',expected);
+      return this.commit(rel,handle,raw,expected,active);
+    });
   }
   write(rel: string, text: string, expected?: string) {
     return this.lock(async () => {
@@ -223,6 +234,7 @@ export class LocalVault implements NoteStore {
       if (h.kind === 'file' && /\.md$/i.test(rel))
         await remember(rel, 'rename', await rawFile(await (h as FileSystemFileHandle).getFile()), next);
       await move.call(h, name);
+      if(typeof window!=='undefined') window.dispatchEvent(new Event('sl-device-saved'));
       return {
         rel: next,
         item: h.kind === 'file' ? await this.stat(next) : { name, path: next, isDir: true },

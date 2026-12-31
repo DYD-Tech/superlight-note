@@ -1,13 +1,13 @@
 import {durable} from './durable';
-import {identity,validate,type Target} from './puter-lab';
-import {openBoundTransfers,type LocalReplica} from './transfers';
+import {identity,reconcileStaged,validate,type Target} from './puter-lab';
+import {openBoundTransfers,type LocalReplica,type Approval} from './transfers';
 import {compareFirst} from './first-preview';
 import {APP,type Row} from '../puter-sync/preview';
 import {check,digest} from '../puter-sync/revisions';
 import type {Puter} from '../puter';
 import {LocalVault} from '../local-vault';
+import {publisher} from './publish';
 type Binding={v:1;generation:number;edit:number;service:'off'|'puter';account?:string;vault?:string;previous?:{account:string;vault:string}};
-type Approval={path:string;direction:'send'|'receive';expected:string};
 const empty:Binding={v:1,generation:0,edit:0,service:'off'};
 const hex=(s:unknown,n:number)=>typeof s==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(s);
 function valid(b:Binding){
@@ -88,9 +88,35 @@ export async function deviceBinding(isolated?:{state:string;inbox:string;outbox:
        async read(path){await verify();return vault.read(path)},
        async createExclusive(path,text,binding){await verify();await vault.createExclusive(path,text,binding)}
      },isolated);
-     try{return await q.dispatch({target,complete:true,rows,approved,edit:next.edit,approval:crypto.randomUUID()},signal)}
+     const publish=approved.some(a=>a.direction==='push')&&!isolated?publisher(sdk,verify,signal):undefined;
+     try{return await q.dispatch({target,complete:true,rows,approved,edit:next.edit,approval:crypto.randomUUID(),publish},signal)}
      finally{q.close()}
    });
  }
- return {state,off,recovery,dispatch,close:()=>db.close()};
+ async function pull(sdk:Puter,observed:number,path:string,base:string,expected:string,active:()=>boolean,fixture?:LocalVault,matchOnly=false){
+   return locked(async()=>{
+     validate(path);
+     check(hex(base,64)&&hex(expected,64)&&base!==expected&&active());
+     const b=await state(),{account}=await accountOf(sdk);
+     check(b.generation===observed&&b.service==='puter'&&b.account===account);
+     check(isolated?fixture&&!fixture.external:!fixture);
+     const local=fixture??await LocalVault.device();
+     const original=(await local.readEntry(path)).raw;
+     check(await digest(original)===(matchOnly?expected:base)&&active());
+     const data=await sdk.fs.read('notes/'+path);
+     check(typeof data==='string'||data.size<=20*1024*1024);
+     const raw=typeof data==='string'?data:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await data.arrayBuffer());
+     check(await digest(raw)===expected&&(await accountOf(sdk)).account===account&&active());
+     if(matchOnly)check((await local.readEntry(path)).raw===raw&&active());
+     else await local.applyRemote(path,original,raw,active);
+   });
+ }
+ async function acknowledge(observed:number,matches:{path:string;base:string;expected:string}[],active:()=>boolean){
+   return locked(async()=>{
+     const b=await state();
+     check(b.generation===observed&&b.service==='puter'&&active());
+     await reconcileStaged({generation:observed,account:b.account!,vault:b.vault!,app:APP},matches,active,isolated?.outbox);
+   });
+ }
+ return {state,off,recovery,dispatch,pull,acknowledge,close:()=>db.close()};
 }

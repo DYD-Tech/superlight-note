@@ -4,6 +4,7 @@ import { check, digest, validId } from '../puter-sync/revisions.ts';
 import { TransportError, codeOf, policy } from '../puter-sync/worker.ts';
 import { advance, plan, type Task, type Event } from './policy.ts';
 import { durable } from './durable.ts';
+import type {Publish} from './publish.ts';
 
 export type Target = Binding & { generation: number };
 export function identity(b: Target) {
@@ -122,6 +123,32 @@ type Job = Task & {
   pause?: Pause;
 };
 type Store = Job | { limit: Pause };
+
+// Called only after fresh, equal local and remote Markdown reads. This records
+// convergence, never attribution of a cloud write. Keep the recovery snapshot.
+export async function reconcileStaged(target:Target, matches:ReadonlyArray<{path:string;base:string;expected:string}>,
+  active:()=>boolean, database='sl-note-outbox-v1') {
+  if(!matches.length)return;
+  const binding=identity(target);
+  const byPath=new Map(matches.map(m=>[m.path,m]));
+  check(byPath.size===matches.length);
+  await navigator.locks.request('sl-queue:'+target.account,async()=>{
+    check(active());
+    const db=await durable<Store>(database);
+    try{
+      for(const job of await db.all()){
+        if(!('key' in job)||job.key.binding!==binding||job.state!=='staged'||
+           job.plan!=='stage_only'||job.parent)continue;
+        const m=byPath.get(job.path);
+        if(!m||m.base!==job.base||m.expected!==job.expected)continue;
+        const observed=await digest(job.text);
+        const next=advance(job,job.key,'managed_readback_ok',observed);
+        check(active()&&validId(job.key.operation)&&next.state==='verified');
+        await db.put(job.key.operation,{...job,...next});
+      }
+    }finally{db.close()}
+  });
+}
 type Cloud = ReturnType<typeof isolatedPuter>;
 const uuid = () => crypto.randomUUID().replaceAll('-', '');
 export async function openLabQueue(cloud: Cloud) {
@@ -129,8 +156,8 @@ export async function openLabQueue(cloud: Cloud) {
 }
 export type SyncCloud = Pick<Cloud,'account'|'binding'|'guard'|'read'|'create'>;
 export async function openOutbox(cloud: SyncCloud, database = 'sl-note-outbox-v1') {
-  const { enqueue, list, run, limited, limit, close } = await openQueue(cloud, database);
-  return { enqueue, list, run, limited, limit, close };
+  const { enqueue, list, run, limited, limit, publish, close } = await openQueue(cloud, database);
+  return { enqueue, list, run, limited, limit, publish, close };
 }
 async function openQueue(cloud: SyncCloud, database: string) {
   const db = await durable<Store>(database);
@@ -144,7 +171,7 @@ async function openQueue(cloud: SyncCloud, database: string) {
         (a, b) => a.path.localeCompare(b.path, 'en', { sensitivity: 'variant' }) || a.key.edit - b.key.edit,
       );
   }
-  async function enqueue(path: string, text: string, edit: number, base: string | null, confirmed=false, parent?: string) {
+  async function enqueue(path: string, text: string, edit: number, base: string | null, confirmed=false, parent?: string, push=false) {
     validate(path);
     check(parent === undefined || (validId(parent) && base !== null && !confirmed));
     check(
@@ -156,7 +183,14 @@ async function openQueue(cloud: SyncCloud, database: string) {
       cloud.guard();
       const jobs = (await list()).filter((j) => j.path === path);
       // A fresh approval may resume the identical pending create, never a different edit.
-      const pending=jobs.find(j=>j.state!=='verified');
+      const pending=jobs.filter(j=>j.state!=='verified').at(-1);
+      if(confirmed && base!==null && pending){
+        check(pending.plan==='stage_only' && pending.state!=='conflict' && !pending.parent);
+        if(pending.base===base&&pending.expected===expected)return pending.key;
+        // A newer local save may supersede an unsubmitted draft. Keep the
+        // old snapshot for recovery. The version ticket still fences a PUT.
+        check(push && pending.key.edit<edit);
+      }
       if(confirmed && pending?.plan==='create_only' && pending.expected===expected &&
          pending.suppliedBase===base && pending.state!=='conflict') return pending.key;
       const same = jobs.find((j) => j.key.edit === edit);
@@ -300,14 +334,34 @@ async function openQueue(cloud: SyncCloud, database: string) {
         cloud.guard();
         if (await limited()) break;
         if (job.state === 'verified' || (job.state === 'staged' && job.plan === 'stage_only')) continue;
+        if (approved && !approved.has(job.key.operation)) continue;
         if (blocked.has(job.path)) continue;
         blocked.add(job.path);
-        if (approved && !approved.has(job.key.operation)) continue;
         if (job.state === 'conflict') continue;
         if (job.pause && (job.pause.until === null ? !resume : job.pause.until > Date.now())) continue;
         await process(job);
       }
       return list();
+    });
+  }
+  // Only explicitly approved push jobs can replace an original. Never promote
+  // a legacy stage on a background queue drain.
+  async function publish(id:string, submit:Publish, read:(path:string)=>Promise<string|null>){
+    return locked(async()=>{
+      cloud.guard();
+      const job=await db.get(id);
+      check(job&&'key' in job&&job.key.binding===cloud.binding&&validId(id)&&job.key.operation===id&&
+        job.plan==='stage_only'&&!job.parent&&job.base&&job.state==='staged'&&!await limited());
+      const {path,text,base,expected}=job;
+      check(await cloud.read('sync/'+id+'.md')===text&&await digest(text)===expected);
+      check(await cloud.read('sync/'+id+'.json')===JSON.stringify({v:1,key:job.key,path,expected,base}));
+      await submit({operation:id,path,text,base,expected},async()=>await read(path)===text);
+      const body=await cloud.read('notes/'+path);
+      const next=advance(job,job.key,'managed_readback_ok',await digest(body));
+      check(body===text&&next.state==='verified');
+      cloud.guard();
+      await db.put(id,{...job,...next});
+      return next.state;
     });
   }
   // Only the isolated adapter can commit a managed edit. Keep the local writer
@@ -329,5 +383,5 @@ async function openQueue(cloud: SyncCloud, database: string) {
       return result;
     });
   }
-  return { enqueue, list, run, limited, limit, commitEdit, close: db.close };
+  return { enqueue, list, run, limited, limit, publish, commitEdit, close: db.close };
 }

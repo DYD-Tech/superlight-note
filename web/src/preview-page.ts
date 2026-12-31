@@ -16,7 +16,14 @@ const route = new URLSearchParams(location.search);
 const first = document.getElementById('preview')?.hasAttribute('data-first-sync') === true;
 const batch=first && route.get('host')==='browser' && /^#batch-[a-f0-9-]{36}$/.test(location.hash) ? location.hash.slice(7) : '';
 const device = first && route.get('host') !== 'browser' && route.get('local') === 'device';
-const ticket = first && route.get('host') === 'browser' && /^[a-f0-9-]{36}$/.test(location.hash.slice(1)) ? location.hash.slice(1) : '';
+const automatic=first && route.get('host')==='browser' && route.get('auto')==='1'
+  ? /^#([a-f0-9-]{36})[.]([a-f0-9]{64})$/.exec(location.hash) : null;
+const ticket = automatic?.[1] ?? (first && route.get('host') === 'browser' && /^[a-f0-9-]{36}$/.test(location.hash.slice(1)) ? location.hash.slice(1) : '');
+function abortWorker(){
+  if(!automatic||window.top!==window)return;
+  const w=window as any;
+  (w.NoteDigest??w.chrome?.webview)?.postMessage('note-auto-abort:'+ticket);
+}
 const title = first ? t('笔记同步', 'Note sync') : t('笔记迁移预览', 'Note migration preview');
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
 document.title = $('h1').textContent = title;
@@ -183,7 +190,7 @@ async function run(authorize: boolean, gesture = false) {
       const loaded = await loadPuter();
       control.signal.throwIfAborted();
       sdk = loaded;
-      if (!sdk.auth.isSignedIn() && !gesture) return;
+      if (!sdk.auth.isSignedIn() && !gesture) return abortWorker();
     }
     if (!sdk.auth.isSignedIn()) {
       if (!authorize) throw Error('identity');
@@ -197,6 +204,7 @@ async function run(authorize: boolean, gesture = false) {
     const { name, key } = await api.who();
     control.signal.throwIfAborted();
     if (owner && key !== owner) throw Error('identity');
+    if (automatic) owner=key;
     if (authorize) {
       const ids = first ? [] : await api.vaults();
       control.signal.throwIfAborted();
@@ -214,11 +222,12 @@ async function run(authorize: boolean, gesture = false) {
     } else {
       if (first) {
         if (ticket) {
-          const rows = await api.firstPreview([]);
-          const user = await sdk.auth.getUser() as {uuid?:string};
-          if (!user.uuid || user.uuid !== owner) throw Error('identity');
           const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode([sdk.appID,owner,'notes/'].join('\n')));
           const account = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+          if (automatic && automatic[2]!==account) throw Error('identity');
+          const rows = await api.firstPreview([],undefined,automatic?'native':undefined);
+          const user = await sdk.auth.getUser() as {uuid?:string};
+          if (!user.uuid || user.uuid !== owner) throw Error('identity');
           type DigestPort = {postMessage:(s:string)=>void};
           const channel = window as unknown as {NoteDigest?: DigestPort,__slBridge?:DigestPort,chrome?:{webview?:DigestPort}};
           const port = window.top === window ? channel.NoteDigest ?? channel.__slBridge ?? channel.chrome?.webview : undefined;
@@ -304,6 +313,7 @@ async function run(authorize: boolean, gesture = false) {
   } catch (e) {
     if (control.signal.aborted) return;
     const failure = e as { code?: string; error?: string; message?: string };
+    abortWorker();
     const code = typeof e === 'string' ? e : (failure?.error ?? failure?.code ?? failure?.message);
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
     status.textContent =
@@ -362,7 +372,9 @@ if(device){
   void import('./note-sync/device-panel').then(m=>m.mountDeviceSettings(settings,t)).catch(()=>{settings.textContent=t('本机同步设置暂不可用。','Device sync settings unavailable.')});
 }
 if (parent !== window) parent.postMessage('note-preview-ready', 'https://app.superlight');
-if(batch){
+if(automatic){
+  void run(false)
+}else if(batch){
   const ctrl=new AbortController();
   active=ctrl;
   connect.hidden=true;
@@ -375,7 +387,7 @@ if(batch){
   const abort=()=>{
     ctrl.abort();
     const w=window as any;
-    (w.NoteDigest??w.__slBridge)?.postMessage('note-rpc:'+batch+':'+JSON.stringify([0,'cancel',-1,'','']));
+    (w.NoteDigest??w.__slBridge??w.chrome?.webview)?.postMessage('note-rpc:'+batch+':'+JSON.stringify([0,'cancel',-1,'','']));
   };
   stop.onclick=abort;
   window.addEventListener('pagehide',abort,{once:true});
