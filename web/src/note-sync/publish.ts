@@ -54,7 +54,7 @@ export function publisher(sdk:Puter, verify:()=>Promise<void>, signal:AbortSigna
     const before=await observe()
     check(before.sha===base&&await latest())
     const version=await digest(JSON.stringify([path,file.uid,before.etag,base]))
-    async function reserve(suffix:string,value:string){
+    async function reserve(suffix:string,value:string,reusable=false){
       const dest='sync/managed-v1/'+suffix
       const options={overwrite:false,dedupeName:false,createMissingParents:true}
       await guard()
@@ -62,9 +62,10 @@ export function publisher(sdk:Puter, verify:()=>Promise<void>, signal:AbortSigna
         const saved=await fs.write(dest,value,options)
         check(saved.path===dest||saved.path.endsWith('/'+dest))
       }catch(error){
-        // A backup can be reused after an interruption only if its exact bytes
-        // match. An existing send intent must never authorize another PUT.
-        if(!suffix.endsWith('.md')||!['conflict','item_with_same_name_exists','409'].includes(String((error as {code?:string})?.code)))throw error
+        // Reuse only an explicitly eligible, byte-identical immutable record.
+        // The dispatch reservation is NEVER reusable: an attempted PUT may have
+        // committed even when it returns no acknowledgement.
+        if(!reusable||!['conflict','item_with_same_name_exists','409'].includes(String((error as {code?:string})?.code)))throw error
       }
       await guard()
       const v=await fs.read(dest)
@@ -79,11 +80,21 @@ export function publisher(sdk:Puter, verify:()=>Promise<void>, signal:AbortSigna
       check(lock.status===200)
       const current=await observe()
       check(current.etag===before.etag&&current.raw===before.raw)
-      await reserve(operation+'.md',before.raw)
-      // One immutable ticket per observed version across all device vaults.
-      await reserve(version+'.intent',JSON.stringify([1,path,file.uid,before.etag,base,expected,operation]))
+      await reserve(operation+'.md',before.raw,true)
+      // Version 1 recorded only an intent, so its existence cannot prove that
+      // a PUT was not attempted. It must not be reused by this new protocol.
+      // Version 2 requires a separate exclusive, non-reusable dispatch record
+      // before every PUT. A matching v2 intent may therefore resume only if
+      // that dispatch reservation can still be exclusively created.
+      const intent=JSON.stringify([2,path,file.uid,before.etag,base,expected,operation])
+      await reserve(version+'.intent',intent,true)
       const final=await observe()
       check(final.etag===before.etag&&final.raw===before.raw&&await latest()&&performance.now()-start<40000)
+      check(globalThis.navigator?.onLine!==false)
+      await reserve(version+'.dispatch',intent)
+      // The additional storage request must not widen the unchecked window.
+      const armed=await observe()
+      check(armed.etag===before.etag&&armed.raw===before.raw&&await latest()&&performance.now()-start<40000)
       try{
         const result=await dav('PUT',{If:'('+key+')','Content-Type':'text/plain; charset=utf-8'},text)
         check(result.ok)
