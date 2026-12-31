@@ -1,7 +1,7 @@
 // Native notes pages only. Only the host persists a confirmed binding.
 window.noteTarget = (() => {
   let current
-  let scheduler, waiting
+  let scheduler, waiting, manualPending=false
   function background(send,ready,onUpdated){
     const auto=window.slNoteAuto
     const android=window.NoteBatch
@@ -90,28 +90,44 @@ window.noteTarget = (() => {
     }
     return rows
   }
-  function show(zh, send, openCloud) {
-    if (current) return current.close()
+  async function show(zh, send, openCloud, mode, accountName='') {
+    if (!['dav','puter','manual'].includes(mode)) return
+    const manual = mode==='manual'
+    const service = manual ? 'puter' : mode
+    const auto = window.slNoteAuto
+    if (manualPending || current) return
+    if (manual && scheduler && auto?.read()?.twoWay) {
+      send('note-puter-status:running')
+      manualPending=true
+      let result
+      try{result=await scheduler.run()}finally{manualPending=false}
+      send('note-puter-status:' + (!result ? 'error' : result.review || result.more ? 'review' : 'done'))
+      if (result && !result.review && !result.more) return
+      if (!result && !navigator.onLine) return
+      if (result?.more) return
+    }
     scheduler?.stop()
     const t = (cn,en) => zh ? cn : en
     const dialog = document.createElement('dialog')
     dialog.className = 'note-panel note-dialog'
     dialog.setAttribute('aria-label', t('笔记同步','Note sync'))
-    dialog.innerHTML = '<div class="note-dialog-body"><div class="note-dialog-title"></div><p class="note-dialog-copy"></p><select style="width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--note-panel-field-border,currentColor);border-radius:9px;margin-top:12px;padding:9px"></select><div role="status" class="note-dialog-copy"></div></div><footer class="note-dialog-actions"><button type="button"></button><button type="button" class="note-primary"></button></footer>'
+    dialog.innerHTML = '<div class="note-dialog-body"><div class="note-dialog-title"></div><p class="note-dialog-copy"></p><div role="status" class="note-dialog-copy"></div></div><footer class="note-dialog-actions"><button type="button"></button><button type="button" class="note-primary"></button></footer>'
     const body = dialog.firstChild
     body.style.overflow = 'auto'
-    const [title, info, select, status] = body.children
+    const [title, info, status] = body.children
     const [close, go] = dialog.querySelectorAll('button')
+    let binding=false
+    dialog.oncancel=e=>{if(binding)e.preventDefault()}
     title.textContent = t('笔记同步','Note sync')
     info.textContent = t('正在读取同步目标…','Reading target…')
-    const labelsByType = {off:t('关闭同步','Off'),dav:'WebDAV',puter:'Puter',legacy:t('原有设置','Original settings')}
-    const label = value => labelsByType[value.split('-')[0]] + (value.includes('-') ? ' · '+value.split('-')[1].slice(0,8) : '')
-    for (const [value,text] of [['off',labelsByType.off],['dav','WebDAV'],['puter','Puter'],['legacy',t('迁移与同步操作预览','Migration and sync operations')]]) select.add(new Option(text,value))
-    select.value = 'puter'
+    title.textContent = (service==='dav'?'WebDAV':'Puter') + t(' 笔记同步',' note sync')
+    let compared
+    go.disabled=true
+    go.textContent=t('比较','Compare')
     close.textContent = t('关闭','Close')
     close.onclick = () => dialog.close()
     const stateId = crypto.randomUUID()
-    let id, timer, revision, candidate, live, confirming, rollback, root
+    let id, timer, revision, candidate, live, confirming, root
     let transfer, batch
     function sendBatch(message) {
       if(batch && !message.startsWith('note-first-revoke:')){
@@ -125,37 +141,13 @@ window.noteTarget = (() => {
       }
       else if(!window.SuperlightNotes) send(message)
     }
-    const back = document.createElement('button')
-    back.type='button'
-    back.hidden=true
-    back.className='note-dialog-copy'
-    info.after(back)
-    const auto=window.slNoteAuto
-    const toggle=document.createElement('button')
-    toggle.type='button'
-    toggle.hidden=true
-    back.after(toggle)
-    function automatic(rows){
-      toggle.hidden=true
-      if(!auto||!scheduler||!live?.startsWith('puter-')||!navigator.locks)return
-      const scope=revision+'|'+live+'|'+root
-      const enabled=auto.read()?.scope===scope
-      if(!enabled&&!rows)return
-      toggle.hidden=false
-      toggle.textContent=enabled?t('关闭自动同步','Turn off automatic sync'):t('开启双向自动同步','Enable two-way sync')
-      toggle.onclick=()=>{
-        try{
-          if(enabled)auto.disable()
-          else if(confirm(t('开启双向自动同步？两端一致的笔记以后只在一端修改时，会先备份再更新另一端。请勿同时用其他程序编辑同一文件，否则可能丢失修改。改名可能产生副本。','Enable two-way sync? For matching notes, changes on one side update the other after backup. Editing the same file in another app during sync may lose changes. Renames can create copies.')))auto.enable(scope,rows.map(r=>r[0]),rows,true,true)
-        }catch{warning.textContent=t('无法保存自动同步设置。','Could not save automatic sync settings.')}
-        automatic(rows)
-      }
-    }
     const warning = document.createElement('p')
     warning.className='note-dialog-copy'
     body.append(warning)
     function stop() {
-      automatic()
+      binding=false
+      close.disabled=false
+      compared = null
       const previous=batch
       transfer=batch=null
       if(previous) sendBatch('note-first-revoke:'+previous)
@@ -164,20 +156,10 @@ window.noteTarget = (() => {
       id = null
       candidate = null
       confirming = false
-      rollback = null
+
       warning.textContent=''
       go.disabled = false
     }
-    select.onchange = () => {
-      stop()
-      go.hidden = false
-      go.textContent = select.value === 'legacy' ? t('打开','Open') : t('预览','Preview')
-      if(select.value==='off') go.textContent=t('关闭同步','Turn off')
-      status.textContent = {off:t('保留本地和云端文件。','Keep local and cloud files.'), dav:t('比较已保存的笔记与设置中的 WebDAV 目录。','Compare saved notes with the configured WebDAV folder.'),
-        puter:t('仅比较已保存的笔记。绑定后暂停 WebDAV 笔记同步；明确确认的新文件可收发，不自动覆盖已有原件。','Compare saved notes. Binding pauses WebDAV note sync; confirmed new files can transfer. Existing files are never automatically replaced.'),
-        legacy:t('打开迁移预览及跨设备同步操作记录。','Open the migration preview and cross-device sync operation records.')}[select.value]
-    }
-    select.onchange()
     go.onclick = () => {
       if(transfer){
         if(!confirming){
@@ -193,26 +175,40 @@ window.noteTarget = (() => {
         sendBatch('note-first-grant:'+batch+'|'+JSON.stringify({generation:Number(revision),account:live.slice(6),items:transfer}))
         return
       }
-      if (select.value==='legacy'){openCloud(null);return}
-      if (select.value==='off' || candidate) {
+      if (candidate) {
         if(!revision || revision==='invalid') return
         if (!confirming) {
           confirming=true
-          warning.textContent=select.value==='dav' ? t('恢复使用设置中的 WebDAV 和原自动同步开关。','Use configured WebDAV and its existing automatic sync setting.') :
-            t('暂停 WebDAV 笔记同步。已有笔记不会被移动或删除。','Pause WebDAV note sync. Existing files stay in place.')
+          warning.textContent=service==='dav' ? t('改用 WebDAV 同步笔记，停止 Puter 笔记同步。','Use WebDAV for notes and stop Puter note sync.') :
+            t('停止 WebDAV 笔记同步。自动收发新笔记，一致的笔记修改后先备份再更新。请勿同时编辑同一文件。已有单边文件需另行确认收发。','Stop WebDAV for notes. New notes sync automatically. Matching notes are backed up before updates. Avoid concurrent edits. Existing one-sided files require confirmation.')
           go.textContent=t('确认','Confirm')
           return
         }
-        id ||= crypto.randomUUID()
+        if(service==='puter' && (!scheduler || !navigator.locks || !auto)){
+          warning.textContent=t('此环境不支持自动同步。','Automatic sync unavailable.')
+          return
+        }
+        if(service==='puter'){
+          try {
+            const probe='sl-sync-probe-'+id
+            localStorage.setItem(probe,JSON.stringify(compared))
+            localStorage.removeItem(probe)
+          }catch{
+            warning.textContent=t('本地空间不足，未切换。','Local storage unavailable. Target unchanged.')
+            return
+          }
+        }
         go.disabled=true
-        send('note-first-bind:'+id+'|'+revision+'|'+(candidate || 'off'))
+        binding=true
+        close.disabled=true
+        send('note-first-bind:'+id+'|'+revision+'|'+candidate)
         return
       }
       if (id) return
       id = crypto.randomUUID()
       go.disabled = true
       status.textContent = t('正在比较…','Comparing…')
-      if (select.value==='puter') {
+      if (service==='puter') {
         if(window.chrome?.webview && !window.SuperlightNotes) send('note-first-local:'+id)
         openCloud(id)
       } else send('note-first-start:'+id)
@@ -232,35 +228,52 @@ window.noteTarget = (() => {
             return
           }
           const count=transfer.length
+          const completed=transfer
           stop()
           close.textContent=t('关闭','Close')
           go.textContent=t('重新比较','Compare again')
           status.textContent=payload.startsWith('done|')?t('已核验 ','Verified ')+payload.slice(5)+' / '+count:t('同步未完成，请重新比较。','Sync incomplete. Compare again.')
-          if(payload.startsWith('done|'))send('note-tree')
+          if(payload==='done|'+count){
+            // The batch verified both copies. Preserve the other approved baselines.
+            const cfg=auto?.read()
+            if(cfg?.scope===revision+'|'+live+'|'+root && cfg.twoWay){
+              try{auto.recordTransfers(cfg,completed)}catch{
+                warning.textContent=t('请重新比较笔记。','Compare notes again.')
+              }
+            }
+            send('note-tree')
+          }
           return
         }
         if ((job===stateId || job===id) && payload?.startsWith('state|')) {
-          const [,rev,active,previous,library='']=payload.split('|')
+          const [,rev,active,,library='']=payload.split('|')
           root=library
           revision=rev
           live=active
-          if(job!==stateId && auto?.read())auto.disable()
-          automatic()
-          info.textContent=t('当前 · ','Current · ')+label(active)+(rev!=='0' ? t('　上次 · ','  Previous · ')+label(previous) : '')
-          if(!toggle.hidden && auto.read()?.review)info.textContent+=auto.read()?.staged?.length?t(' · 修改已暂存，原件未更新，请核对',' · Edits staged, originals unchanged. Review notes.'):t(' · 请重新比较笔记',' · Review notes')
-          back.hidden=rev==='0'||rev==='invalid'
-          back.textContent=t('切回上次目标','Switch back')
-          back.onclick=()=>{
-            select.value=previous==='legacy'?'dav':previous.split('-')[0]
-            select.onchange()
-            rollback=previous
-            warning.textContent=t('重新核对后再确认切换。','Review again before switching.')
-            if(select.value!=='off') go.click()
-          }
-          if (job!==stateId) {
+          if(job===stateId){
+            if(manual && !active.startsWith('puter-'))return dialog.close()
+            info.textContent=t('比较本地和云端笔记，不修改文件。','Compare local and cloud notes without making changes.')
+            go.disabled=false
+            go.click()
+          }else{
+            if(active!==candidate)return dialog.close()
             id=null
-            select.onchange()
-            status.textContent=t('目标已保存，未移动笔记。','Target saved. No notes moved.')
+            binding=false
+            close.disabled=false
+            try {
+              if(service==='puter')auto.enable(rev+'|'+active+'|'+root,compared.map(row=>row[0]),compared,true,true)
+              else auto?.disable()
+            }catch{
+              stop()
+              status.textContent=t('目标已切换，但自动同步未开启。请检查存储空间。','Target changed but automatic sync failed. Check local storage.')
+              return
+            }
+            const transferRows=compared.filter(([,a,b])=>!!a!==!!b)
+            if(service!=='puter'||!transferRows.length)return dialog.close()
+            stop()
+            transfer=transferRows.map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
+            info.textContent=t('已开启同步。是否收发已有的单边笔记？','Sync enabled. Transfer existing one-sided notes?')
+            go.textContent=t('收发笔记','Transfer notes')
           }
           return
         }
@@ -276,7 +289,7 @@ window.noteTarget = (() => {
           stop()
           go.textContent=t('重试','Retry')
           status.textContent=t('操作未完成。请检查授权、目录和同步状态，重新打开后再试。','Not completed. Check access and sync status, then reopen.')
-          send('note-first-state:'+stateId)
+          if(!revision)go.onclick=()=>dialog.close()
           return
         }
         const [kind,target,local,cloud]=payload.split('|')
@@ -288,6 +301,11 @@ window.noteTarget = (() => {
         if(cloud){
           const [name,remote]=JSON.parse(decodeURIComponent(cloud))
           if(typeof name!=='string'||!Array.isArray(remote)||remote.length>10000) throw Error()
+          if(accountName && accountName.trim().toLowerCase()!==name.trim().toLowerCase()){
+            stop()
+            status.textContent=t('笔记与浏览器登录的 Puter 账号不同，请先切换账号。','Different Puter accounts. Switch accounts first.')
+            return
+          }
           user=String(name).slice(0,100)+' · '
           const byPath=new Map(rows.map(row=>[row[0],row]))
           for(const [path,hash,issue] of remote){
@@ -320,16 +338,17 @@ window.noteTarget = (() => {
         status.textContent = rows.length ? t('预览完成 · 未写入','Preview complete · No writes') : t('未找到笔记','No notes found')
         status.prepend(user)
         const labels = zh ? ['需检查','同名异文','仅本地','仅云端','内容一致'] : ['Review','Conflicts','Local only','Cloud only','Identical']
-        if(!blocked && !lists[0].length && target===live)automatic(rows)
-        if(rollback && rollback!=='legacy' && rollback!==target){
-          warning.textContent=t('账号或目录与上次不同，未切换。','Different account or folder. Target unchanged.')
+        if(!target.startsWith(service+'-') || (service==='puter'&&!cloud))blocked=true
+        if(manual && target!==live) {
           blocked=true
+          warning.textContent=t('账号已改变，请到设置中重新连接。','Account changed. Reconnect in Settings.')
         }
         if(!blocked && !lists[0].length && target===live && target.startsWith('puter-') &&
            (window.NoteBatch||!window.SuperlightNotes) && (lists[2].length||lists[3].length)){
           transfer=rows.filter(([,a,b])=>!!a!==!!b).map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
           go.textContent=t('收发新笔记','Transfer new notes')
-        }else if(!blocked && !lists[0].length && target!==live && revision && revision!=='invalid'){
+        }else if(!blocked && !lists[0].length && !manual && target!==live && revision && revision!=='invalid'){
+          compared=rows
           candidate=target
           go.textContent=t('使用此目标','Use target')
         }else{

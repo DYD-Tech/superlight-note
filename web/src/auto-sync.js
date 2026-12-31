@@ -98,6 +98,16 @@ window.slNoteAuto = (() => {
     return {paths:common.concat(items.map(i=>i.path)),more,review:review||staged.size>0,
       bases:config.bases?[...bases]:undefined,staged:[...staged]}
   }
+  function recordTransfers(config, completed) {
+    const current=read()
+    if(!current || current.id!==config.id)return
+    const bases=new Map(current.bases),seen=new Set(current.seen)
+    for(const {path,expected} of completed){
+      seen.add(normalize(path))
+      bases.set(path,expected)
+    }
+    change({...current,id:crypto.randomUUID(),bases:[...bases],seen:[...seen]})
+  }
   function start(ready, work) {
     let timer, running, pending=false, retry=0, changed=false, failures=0
     function stop() {
@@ -115,7 +125,16 @@ window.slNoteAuto = (() => {
       const wait=changed?2500:Math.max(700, Math.min(30000, c.last+30000-now))
       timer=setTimeout(run, Math.max(wait, retry-now, (c.retryAt||0)-now))
     }
-    async function run() {
+    // Manual sync and a scheduled save must share the same host transaction.
+    let active
+    function run() {
+      if (active) return active
+      clearTimeout(timer)
+      active=execute().finally(()=>{active=undefined})
+      return active
+    }
+    async function execute() {
+      let outcome
       if (running || !ready() || document.hidden || !navigator.onLine) return
       const c=read()
       if (!c) return
@@ -137,6 +156,7 @@ window.slNoteAuto = (() => {
           for(const name of result.paths) seen.add(normalize(name))
           localStorage.setItem(key,JSON.stringify({...live,seen:[...seen],bases:result.bases??live.bases,
             staged:result.staged??live.staged,last:Date.now(),review:result.review,retryAt:0,failures:0}))
+          outcome=result
           retry=failures=0
           if(result.more){changed=true;pending=true}
         })
@@ -153,6 +173,7 @@ window.slNoteAuto = (() => {
         running=null
         if(pending){pending=false;schedule()}
       }
+      return outcome
     }
     const wake=()=>schedule()
     const reset=()=>{stop();retry=failures=0;schedule()}
@@ -170,7 +191,7 @@ window.slNoteAuto = (() => {
     document.addEventListener('visibilitychange',()=>document.hidden?stop():wake())
     document.addEventListener('freeze',stop)
     schedule()
-    return {stop,edit:()=>schedule(true),wake}
+    return {stop,edit:()=>schedule(true),wake,run}
   }
-  return {read,enable,disable:()=>change(null),plan,complete,start}
+  return {read,enable,recordTransfers,disable:()=>change(null),plan,complete,start}
 })()

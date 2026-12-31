@@ -2,7 +2,7 @@ import { offerImport } from './import-panel';
 import './style.css';
 import './preview.css';
 import { loadPuter, type Puter } from './puter';
-import { inspection, manifestDigest, classify, type Row } from './puter-sync/preview';
+import { APP, inspection, manifestDigest, classify, type Row } from './puter-sync/preview';
 const zh = (new URLSearchParams(location.search).get('lang') || navigator.language).startsWith('zh');
 const t = (cn: string, en: string) => (zh ? cn : en);
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -18,7 +18,16 @@ const batch=first && route.get('host')==='browser' && /^#batch-[a-f0-9-]{36}$/.t
 const device = first && route.get('host') !== 'browser' && route.get('local') === 'device';
 const automatic=first && route.get('host')==='browser' && route.get('auto')==='1'
   ? /^#([a-f0-9-]{36})[.]([a-f0-9]{64})$/.exec(location.hash) : null;
-const ticket = automatic?.[1] ?? (first && route.get('host') === 'browser' && /^[a-f0-9-]{36}$/.test(location.hash.slice(1)) ? location.hash.slice(1) : '');
+const hosted = first && route.get('host') === 'browser';
+const manual = hosted && !batch && !automatic ? /^#([a-f0-9-]{36})(?:!([a-f0-9]{64}))?$/.exec(location.hash) : null;
+const ticket = automatic?.[1] ?? manual?.[1] ?? '';
+const expectedOwner = automatic?.[2] ?? manual?.[2];
+let reselect = false;
+async function accountKey(app: string | undefined, uuid: string) {
+  if (app !== APP || !uuid) throw Error('identity');
+  const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode([app,uuid,'notes/'].join('\n')));
+  return Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('');
+}
 function abortWorker(){
   if(!automatic||window.top!==window)return;
   const w=window as any;
@@ -172,6 +181,7 @@ function cancel() {
 }
 function reset() {
   owner = '';
+  if (hosted) document.getElementById('verified-ledger')?.setAttribute('hidden','');
   scan.hidden = true;
   files = [];
   selected();
@@ -192,6 +202,12 @@ async function run(authorize: boolean, gesture = false) {
       sdk = loaded;
       if (!sdk.auth.isSignedIn() && !gesture) return abortWorker();
     }
+    if (reselect && gesture) {
+      await sdk.auth.signOut();
+      control.signal.throwIfAborted();
+      if (sdk.auth.isSignedIn()) throw Error('identity');
+      reselect = false;
+    }
     if (!sdk.auth.isSignedIn()) {
       if (!authorize) throw Error('identity');
       if (!gesture) return;
@@ -203,12 +219,25 @@ async function run(authorize: boolean, gesture = false) {
     });
     const { name, key } = await api.who();
     control.signal.throwIfAborted();
+    if (expectedOwner) {
+      const actual = await accountKey(sdk.appID,key);
+      control.signal.throwIfAborted();
+      if (actual !== expectedOwner) {
+        reselect = true;
+        reset();
+        abortWorker();
+        status.textContent=t('笔记与浏览器的 Puter 账号不同。请切换到浏览器已连接的账号。','Choose the same Puter account as the browser.');
+        connect.textContent=t('切换账号','Switch account');
+        return;
+      }
+    }
     if (owner && key !== owner) throw Error('identity');
     if (automatic) owner=key;
     if (authorize) {
       const ids = first ? [] : await api.vaults();
       control.signal.throwIfAborted();
       owner = key;
+      if (hosted && expectedOwner) document.getElementById('verified-ledger')?.removeAttribute('hidden');
       $('#account').textContent = name;
       $('#options').hidden = false;
       connect.textContent = t('刷新账户', 'Refresh');
@@ -222,8 +251,7 @@ async function run(authorize: boolean, gesture = false) {
     } else {
       if (first) {
         if (ticket) {
-          const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode([sdk.appID,owner,'notes/'].join('\n')));
-          const account = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+          const account = await accountKey(sdk.appID,owner);
           if (automatic && automatic[2]!==account) throw Error('identity');
           const rows = await api.firstPreview([],undefined,automatic?'native':undefined);
           const user = await sdk.auth.getUser() as {uuid?:string};
@@ -363,7 +391,16 @@ busy(false);
 if (!batch) {
   const ledger=document.createElement('button');ledger.type='button';
   ledger.textContent=t('跨设备同步操作记录（预览）','Cross-device sync operations (preview)');
-  ledger.onclick=()=>void import('./note-sync/intent-panel').then(m=>m.showIntentPanel(t));
+  ledger.hidden=hosted;
+  ledger.onclick=async()=>{
+    if (hosted) {
+      if (!sdk || !owner || !expectedOwner) return;
+      const user=await sdk.auth.getUser() as {uuid?:string};
+      if (!user.uuid || await accountKey(sdk.appID,user.uuid)!==expectedOwner) return reset();
+    }
+    void import('./note-sync/intent-panel').then(m=>m.showIntentPanel(t));
+  };
+  if (hosted) ledger.id='verified-ledger';
   $('#intro').after(ledger);
 }
 if(device){

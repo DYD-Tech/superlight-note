@@ -1,0 +1,71 @@
+import { strict as assert } from 'node:assert'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+
+// Synthetic native bridge. Never launches a browser or touches a real library.
+const window=new EventTarget(), document=new EventTarget(), storage=new Map(), sent=[]
+const navigator={onLine:true,locks:{request:async(_,opts,f)=>f({})}}
+let dialog, ticket
+const node=()=>({style:{},setAttribute(){},append(){},prepend(){},remove(){},showModal(){},close(){this.onclose()},click(){if(!this.disabled)this.onclick()}})
+document.createElement=tag=>{
+  const el=node()
+  if(tag==='dialog'){
+    dialog=el
+    el.firstChild={...node(),children:[node(),node(),node()]}
+    el.buttons=[node(),node()]
+    el.querySelectorAll=()=>el.buttons
+  }
+  return el
+}
+document.createTextNode=text=>text
+document.body=node()
+const context={window,document,navigator,crypto,Event,AbortController,
+  localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  setTimeout:()=>1,clearTimeout(){}}
+for(const file of ['auto-sync','sync-target'])runInNewContext(readFileSync(new URL('../../src/'+file+'.js',import.meta.url),'utf8'),context)
+const target=window.noteTarget, auto=window.slNoteAuto
+const send=m=>sent.push(m)
+const h='a'.repeat(64), puter='puter-'+h,dav='dav-'+h, encode=value=>encodeURIComponent(JSON.stringify(value))
+const note=encode([['sample.md',h,'']])
+const cloud=encode(['sample',[['sample.md',h,'']]])
+target.background(send,()=>true)
+async function start(mode,active=dav,username='sample'){
+  sent.length=0
+  await target.show(true,send,id=>ticket=id,mode,username)
+  const id=sent[0].split(':')[1]
+  target.receive(id+':state|1|'+active+'|off|vault')
+  if(mode==='dav')ticket=sent.at(-1).split(':')[1]
+  return dialog.buttons
+}
+const bind=()=>sent.some(m=>m.startsWith('note-first-bind:'))
+const preview=()=>target.receive(ticket+':ready|'+puter+'|'+note+'|'+cloud)
+for(const mode of ['cancel','error','wrong-account','stale','ok']){
+  const [cancel,go]=await start('puter',dav,mode==='wrong-account'?'other':'sample')
+  if(mode==='error')target.receive(ticket+':error')
+  else preview()
+  go.click()
+  assert.ok(!bind())
+  if(mode!=='cancel')go.click()
+  if(mode==='stale'||mode==='ok'){
+    assert.ok(bind())
+    assert.equal(auto.read(),null)
+    target.receive(ticket+(mode==='ok'?':state|2|'+puter+'|'+dav+'|vault':':error'))
+  }else assert.ok(!bind())
+  if(mode!=='ok'){cancel.click();assert.equal(auto.read(),null)}
+}
+assert.equal(auto.read().scope,'2|'+puter+'|vault')
+assert.equal(auto.read().twoWay,true)
+assert.equal(auto.read().bases[0][0],'sample.md')
+const saved=auto.read()
+auto.recordTransfers(saved,[{path:'received.md',expected:h}])
+assert.equal(auto.read().bases.length,2)
+auto.recordTransfers(saved,[{path:'stale.md',expected:h}])
+assert.equal(auto.read().bases.length,2)
+const [cancel,go]=await start('dav',puter)
+target.receive(ticket+':ready|'+dav+'|'+note+'|')
+go.click();go.click()
+assert.ok(bind())
+assert.ok(auto.read())
+target.receive(ticket+':state|2|'+dav+'|'+puter+'|vault')
+assert.equal(auto.read(),null)
+console.log('PASS native settings preview, cancel, compare failure, account mismatch, stale binding, two-way opt-in and DAV switch')
