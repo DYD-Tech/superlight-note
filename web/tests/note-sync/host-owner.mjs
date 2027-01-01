@@ -11,7 +11,8 @@ const id='11111111-1111-4111-8111-111111111111'
 for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','missing','wrong','network','expired','reconnect','denied','wrongChoice']){
   const comparing=['quiet','missing','wrong','network','expired','denied'].includes(scenario)
   const auto=comparing||scenario==='auto'
-  const nodes={},calls=[],messages=[]
+  const nodes={},calls=[],messages=[],ledgerReads=[];const stores=new Map()
+  const indexedDB={open(name){const req={};queueMicrotask(()=>{const fresh=!stores.has(name),store=stores.get(name)??new Map();stores.set(name,store);req.result={close(){},createObjectStore(){},transaction(){const tx={objectStore(){return {get:k=>op(()=>store.get(k)),put:(v,k)=>op(()=>store.set(k,v)),getAll:()=>op(()=>[...store.values()]),delete:k=>op(()=>store.delete(k))}}};function op(fn){const result={};queueMicrotask(()=>{result.result=fn();tx.oncomplete?.()});return result}return tx}};if(fresh)req.onupgradeneeded?.();req.onsuccess?.()});return req}}
   const node=()=>({
     dataset:{},
     showModal(){
@@ -25,12 +26,12 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
   let uuid=['desktop','ready','quiet','network','expired','reconnect','denied'].includes(scenario)?'selected':['login','cancel','missing','wrongChoice'].includes(scenario)?'':'old'
   const sdk={appID,auth:{isSignedIn:()=>!!uuid,async getUser(){if(scenario==='network')throw Error('offline');if(scenario==='expired'||(scenario==='reconnect'&&!calls.length))throw {code:'invalid_token'};return {uuid,username:'same-display-name'}},
     async signOut(){uuid='';calls.push('out')},async signIn(){uuid=scenario==='wrongChoice'?'other':'selected';calls.push('in')}},
-    fs:{async readdir(){calls.push('read');if(scenario==='denied')throw {code:'unauthorized'};return []}}}
+    fs:{async readdir(input){const path=typeof input==='string'?input:input.path;if(path?.startsWith('sync/v1/')){ledgerReads.push(path);return []}calls.push('read');if(scenario==='denied')throw {code:'unauthorized'};return []}}}
   const window={puter:sdk,addEventListener(){},NoteDigest:{postMessage:m=>messages.push(m)}}
   if(scenario==='desktop'){window.chrome={webview:window.NoteDigest};delete window.NoteDigest}
   window.parent=window.top=window
   const location={search:'?host=browser&lang=en'+(comparing?'&auto=1&compare=1':auto?'&auto=1':''),hash:'#'+id+(auto?'.':'!')+owner}
-  runInNewContext(js,{document,window,parent:window,navigator:{language:'en'},location,URLSearchParams,crypto,AbortController,TextEncoder,TextDecoder,setTimeout,clearTimeout,Option:class{}})
+  runInNewContext(js,{document,window,parent:window,navigator:{language:'en',locks:{request:async(_,cb)=>cb()}},indexedDB,location,URLSearchParams,crypto,AbortController,TextEncoder,TextDecoder,setTimeout,clearTimeout,Option:class{}})
   const until=async f=>{for(let i=0;i<100&&!f();i++)await wait(10);assert.ok(f(),nodes['#status'].textContent)}
   if(scenario==='wrongChoice'){
     await until(()=>!nodes['#connect'].disabled)
@@ -52,7 +53,7 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
   if(comparing){
     await until(()=>messages.length>0)
     assert.deepEqual(calls,['quiet','denied'].includes(scenario)?['read']:[])
-    if(scenario==='quiet')assert.ok(messages[0].startsWith('note-compare-digest:'+id+':'+owner+':'))
+    if(scenario==='quiet'){assert.ok(messages[0].startsWith('note-compare-digest:'+id+':'+owner+':'));assert.ok(ledgerReads.length>0)}
     else assert.deepEqual(messages,[(['network','denied'].includes(scenario)?'note-auto-abort:':'note-auth-needed:')+id])
     continue
   }

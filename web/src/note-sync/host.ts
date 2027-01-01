@@ -1,9 +1,11 @@
 import {dispatchHostBatch} from './transfers.ts';
 import {APP} from '../puter-sync/preview.ts';
 import {check,digest} from '../puter-sync/revisions.ts';
-import type {Puter} from '../puter';
+import type {Puter} from '../puter.ts';
 import {reconcileStaged,validate} from './puter-lab.ts';
 import {publisher} from './publish.ts';
+import {ledgerTransport,openLedger} from './intent-ledger.ts';
+import {project,pathKey} from './intent-projection.ts';
 
 // Keep the original grant indices when mixing conditional replacements and
 // ordinary queue jobs. Neither a path nor an overwrite flag crosses the RPC.
@@ -79,16 +81,67 @@ export async function transfer(sdk:Puter,id:string,signal:AbortSignal) {
     await call('check');
     live();
   };
-  const publish=approved.some((a:any)=>a.direction==='push')?publisher(sdk,verify,signal):undefined;
+  const transport=await ledgerTransport(sdk,signal,'live');
+  const io={...transport,guard:async()=>{await verify();await transport.guard()}};
+  const ledger=await openLedger(io);
+  try{
+  if(await ledger.pending())await ledger.resume();
+  const intentions=grant.intents??[];
+  check(Array.isArray(intentions)&&intentions.length<=32);
+  for(const [i,event] of intentions.entries()){
+    check(event.account===account&&event.generation===grant.generation&&event.vault===grant.vault&&event.base===event.expected);
+    await verify();
+    // A previously confirmed shared baseline is mandatory for creating a logical record.
+    check(typeof event.register==='boolean');
+    await ledger.explicit(event,event.register);
+    const g=await ledger.scan();const actual=g.versions.get(event.id);
+    check(actual&&actual.kind===event.kind&&actual.path===(event.target??event.path));
+    const view=await project(g,io);
+    check(!view.blocked.has(pathKey(event.path))&&(!event.target||!view.blocked.has(pathKey(event.target))));
+    await call('intent-ack',i,event.id);
+  }
+  const logical=grant.logical??[];
+  check(Array.isArray(logical)&&logical.length<=32&&(!intentions.length||!logical.length));
+  for(const [i,operation] of logical.entries()){
+    await verify();
+    const g=await ledger.scan(),view=await project(g,io);
+    const tip=g.versions.get(operation.record);
+    const current=view.operations.find(o=>o.record===operation.record);
+    check(tip&&current&&current.hash===operation.expected&&
+      current.history.some(([p,h])=>p===operation.path&&h===operation.base)&&
+      (operation.target===null?current.hash===null:current.path===operation.target&&current.hash!==null&&operation.path!==operation.target));
+    check(!view.blocked.has(pathKey(operation.path))&&(!operation.target||!view.blocked.has(pathKey(operation.target))));
+    await call('logical-apply',i,'');
+  }
+  const projection=async()=>{const g=await ledger.scan();return {g,p:await project(g,io)}};
+  const read=async(path:string)=>{
+    await verify();
+    if(!path.startsWith('notes/'))return fs.read(path);
+    const name=path.slice(6),{p}=await projection(),v=p.visible.get(pathKey(name));
+    if(v){check(v.path===name);return v.text}
+    check(!p.reserved.has(pathKey(name)));return fs.read(path);
+  };
+  const rawPublisher=publisher(sdk,verify,signal);
+  const publish=approved.some((a:any)=>a.direction==='push')?async(edit:Parameters<typeof rawPublisher>[0],latest:Parameters<typeof rawPublisher>[1])=>{
+    const {g,p}=await projection(),v=p.visible.get(pathKey(edit.path));
+    if(v){
+      check(v.path===edit.path&&v.hash===edit.base&&await latest());
+      await ledger.change(v.note,v.head,'edit',edit.path,edit.text,g.manifest);
+      const updated=await projection();check(updated.p.visible.get(pathKey(edit.path))?.hash===edit.expected);
+    }else{
+      check(!p.reserved.has(pathKey(edit.path)));
+      await rawPublisher(edit,async()=>!(await projection()).p.reserved.has(pathKey(edit.path))&&await latest());
+    }
+  }:undefined;
   const result=approved.length?await dispatchHostBatch({target,complete:true,rows,approved,edit:grant.edit,approval:id,publish},{
     current:live,
-    async read(path){await verify();return fs.read(path)},
-    async write(path,value,options){await verify();return fs.write(path,value,options)}
+    read,
+    async write(path,value,options){await verify();if(path.startsWith('notes/'))check(!(await projection()).p.reserved.has(pathKey(path.slice(6))));return fs.write(path,value,options)}
   },{signal,current:live,readApproved:async i=>{await verify();return call('read',indices[i])},
     receiveApproved:async(i,v)=>{await verify();await call('receive',indices[i],v)}}):{received:[],sent:[]};
   for(const [i,item] of grant.items.entries()){
     if(item.direction!=='pull'&&item.direction!=='match')continue;
-    await applyExisting(item,async()=>{await verify();return fs.read('notes/'+item.path)},
+    await applyExisting(item,async()=>read('notes/'+item.path),
       async raw=>{await verify();await call('receive',i,raw)},async()=>{await verify();return call('read',i)});
   }
   await verify();
@@ -96,6 +149,7 @@ export async function transfer(sdk:Puter,id:string,signal:AbortSignal) {
   const stages=new Set(approved.filter((a:any)=>a.direction==='stage').map((a:any)=>a.path));
   const done=grant.items.length-approved.length+
     [...result.received,...result.sent].filter(x=>x.state===(stages.has(x.path)?'staged':'verified')).length;
-  await call('done',done);
-  return [done,grant.items.length];
+  await call('done',done+intentions.length+logical.length);
+  return [done+intentions.length+logical.length,grant.items.length+intentions.length+logical.length];
+  }finally{ledger.close()}
 }

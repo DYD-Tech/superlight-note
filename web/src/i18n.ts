@@ -1,6 +1,7 @@
 export type Locale = 'zh' | 'en';
 
 const zh = {
+  sharedVersionRequired: '尚未核验这篇笔记的共同版本。请先在已连接的笔记库核对，未删除或改名。',
   appName: '极轻笔记',
   collapseSidebar: '收起侧栏',
   collapseSidebarHint: '收起侧栏（Ctrl+\\）',
@@ -142,6 +143,7 @@ const zh = {
 } as const;
 
 const en: { [K in keyof typeof zh]: string } = {
+  sharedVersionRequired: 'This note has no verified shared version. Check it in the connected library first. No deletion or rename was applied.',
   appName: 'Superlight Note',
   collapseSidebar: 'Collapse sidebar',
   collapseSidebarHint: 'Collapse sidebar (Ctrl+\\)',

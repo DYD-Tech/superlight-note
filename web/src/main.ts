@@ -65,10 +65,10 @@ async function mount(): Promise<void> {
   const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, showSignIn, byId('editor-actions'), () => local);
 
   async function openLibrary(puter: Puter, isMock = false): Promise<void> {
-    const vault = new Vault(puter);
+    const vault = new Vault(puter,isMock);
     await vault.ensure();
     const items = await vault.list();
-    if (disconnected) throw Error('identity');
+    if (disconnected) {vault.close();throw Error('identity')}
     session.enterLibrary(vault, items);
     footers.showAccount(puter, isMock);
 

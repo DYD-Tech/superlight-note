@@ -1,7 +1,7 @@
 // Lossless immutable archive for previously verified JSON records. Individual
 // records may disappear physically only through a backend that exposes the same
 // logical list/get from its atomically published archive index.
-import {check,digest,validId} from '../puter-sync/revisions';
+import {check,digest,validId} from '../puter-sync/revisions.ts';
 const bytes=(s:string)=>new TextEncoder().encode(s).length;
 const sha=(s:unknown)=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 export type ArchivedRecord={id:string;hash:string};

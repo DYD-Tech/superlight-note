@@ -319,14 +319,29 @@ async function run(authorize: boolean, gesture = false) {
           const account = await accountKey(sdk.appID,owner);
           if (automatic && automatic[2]!==account) throw Error('identity');
           if (manual) status.textContent = t('正在读取云端笔记…','Reading cloud notes…');
-          const rows = await api.firstPreview([],undefined,automatic && !comparing?'native':undefined);
+          let rows = await api.firstPreview([],undefined,automatic && !comparing?'native':undefined);
+          const {ledgerTransport,openLedger}=await import('./note-sync/intent-ledger');
+          const {project,pathKey}=await import('./note-sync/intent-projection');
+          const io=await ledgerTransport(sdk,control.signal,'live'),ledger=await openLedger(io);
+          let operations:Awaited<ReturnType<typeof project>>['operations'];
+          try{
+            const view=await project(await ledger.scan(),io);operations=view.operations;
+            if(route.get('logic')==='1'){
+              rows=rows.filter(r=>!view.reserved.has(pathKey(r.path))||view.blocked.has(pathKey(r.path)));
+              for(const row of rows)if(view.blocked.has(pathKey(row.path)))row.issue='branches';
+              for(const v of view.visible.values())rows.push({path:v.path,hash:v.hash,bytes:new TextEncoder().encode(v.text).length,source:'legacy'});
+            }else{
+              for(const row of rows)if(view.reserved.has(pathKey(row.path)))row.issue='branches';
+              operations=[];
+            }
+          }finally{ledger.close()}
           const user = await sdk.auth.getUser() as {uuid?:string};
           if (!user.uuid || user.uuid !== owner) throw Error('identity');
           type DigestPort = {postMessage:(s:string)=>void};
           const channel = window as unknown as {NoteDigest?: DigestPort,__slBridge?:DigestPort,chrome?:{webview?:DigestPort}};
           const port = window.top === window ? channel.NoteDigest ?? channel.__slBridge ?? channel.chrome?.webview : undefined;
           if (!port || rows.length > 10000) throw Error('incomplete');
-          const data = encodeURIComponent(JSON.stringify([name,rows.map(r=>[r.path,r.hash,r.issue || ''])]));
+          const data = encodeURIComponent(JSON.stringify([name,rows.map(r=>[r.path,r.hash,r.issue || '']),{v:1,operations}]));
           if(data.length>4000000) throw Error('budget');
           control.signal.throwIfAborted();
           port.postMessage((comparing?'note-compare-digest:':'note-digest:')+ticket+':'+account+':'+data);
@@ -339,7 +354,8 @@ async function run(authorize: boolean, gesture = false) {
         const local = device ? await deviceFiles(control.signal) : files;
         control.signal.throwIfAborted();
         const keyAtScan=owner;
-        const rows=await api.firstPreview(local);
+        let rows=await api.firstPreview(local);
+        if(device){const {liveCloud}=await import('./note-sync/live-cloud');const cloud=await liveCloud(sdk,control.signal);try{rows=(await cloud.rows(rows)).rows}finally{cloud.close()}}
         const report = compareFirst(rows, device);
         control.signal.throwIfAborted();
         const labels = {

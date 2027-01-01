@@ -28,6 +28,13 @@ window.slNoteAuto = (() => {
     const bases=matches?.filter(([,a,b])=>a===b&&/^[a-f0-9]{64}$/.test(a)).map(([path,a])=>[path,a])
     change({id:crypto.randomUUID(), scope, bases, receiveEdits, twoWay, seen:[...new Set(paths.map(normalize))], last:Date.now()})
   }
+  function reconfirm(scope,rows,previous){
+    if(read()?.id!==previous?.id || !/^[0-9]+\|puter-[a-f0-9]{64}\|[a-f0-9]{64}$/.test(scope))throw Error("review")
+    const matches=rows.filter(([path,a,b,unsafe])=>!unsafe&&/^[a-f0-9]{64}$/.test(a)&&a===b).map(([path,h])=>[path,h])
+    const held=new Set(previous.seen??[]);for(const [path] of matches)held.add(normalize(path));for(const [path,a,b] of rows)if(a&&b&&a!==b)held.add(normalize(path))
+    change({id:crypto.randomUUID(),scope,bases:matches,seen:[...held],receiveEdits:true,twoWay:true,last:Date.now(),review:true,
+      priorScope:{id:previous.id,scope:previous.scope,seen:previous.seen,bases:previous.bases,staged:previous.staged,appliedIntents:previous.appliedIntents,freshPaths:previous.freshPaths}})
+  }
   // Remember every known path, including skipped files. A missing side can
   // indicate a deletion or rename. Only a previously unseen name is eligible.
   function plan(config, rows, allowPull=false) {
@@ -48,7 +55,7 @@ window.slNoteAuto = (() => {
       }
       if (seen.has(name)) {
         const base=bases.get(path)
-        if(!base){if(bases.size&&local!==remote)review=true;continue}
+        if(!base){if(local!==remote)review=true;continue}
         if(!local||!remote){review=true;continue}
         if(![base,local,remote].every(h=>/^[a-f0-9]{64}$/.test(h)))throw Error('incomplete')
         if(local===remote){
@@ -85,30 +92,97 @@ window.slNoteAuto = (() => {
     const batch=items.filter(i=>i.direction!=='push'||++pushes<=2).slice(0,32)
     return {items:batch,common,more:items.length>batch.length,review}
   }
+
+  // Plan real, explicit operations separately from ordinary content transfers.
+  // A historical missing path is never interpreted as an intention.
+  function logicalPlan(config,rows,events,metadata){
+    if(metadata?.v!==1||!Array.isArray(metadata.operations)||!Array.isArray(events))throw Error('review')
+    const bases=new Map(config.bases),seen=new Set(config.seen),applied=new Set(config.appliedIntents??[])
+    const byPath=new Map(rows.map(r=>[r[0],r])), held=new Set(),intents=[],logical=[],skipped=[]
+    let review=false
+    const hash=h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)
+    const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)
+    for(const e of events){
+      if(!validId(e.id)||!hash(e.expected)||typeof e.path!=='string'||!['delete','rename'].includes(e.kind)||
+        (e.kind==='delete'?e.target!==null:typeof e.target!=='string'))throw Error('review')
+      if(applied.has(e.id))continue
+      held.add(e.path);if(e.target)held.add(e.target)
+      const base=bases.get(e.path), source=byPath.get(e.path), dest=e.target&&byPath.get(e.target)
+      const subsequent=e.target&&events.some(later=>later.id!==e.id&&later.path===e.target&&!applied.has(later.id))
+      if(source?.[1]||(e.target&&!hash(dest?.[1])&&!subsequent)){review=true;continue}
+      // Before any shared version existed, a user may remove/rename a local
+      // provisional title. A complete cloud manifest proves there is nothing to mutate.
+      if(!base&&!seen.has(normalize(e.path))&&!source?.[2]){
+        skipped.push({id:e.id,path:e.path});if(e.target)held.delete(e.target);continue
+      }
+      const already=metadata.operations.some(o=>Array.isArray(o.history)&&o.history.some(h=>h[0]===e.path&&h[1]===base)&&
+        (e.kind==='delete'?o.hash===null:o.path===e.target&&o.hash===e.expected))
+      if(base!==e.expected||(!already&&source?.[2]!==base)){review=true;continue}
+      if(e.target&&dest?.[2]&&!already){review=true;continue}
+      const registered=metadata.operations.some(o=>o.history?.some(h=>h[0]===e.path&&h[1]===base))
+      // A correctly bound, previously verified common parent is also valid for old notes.
+      // Missing paths or stale/mixed origins never establish this baseline.
+      intents.push({...e,base,register:!registered})
+    }
+    // A remote logical action is actionable only from a locally confirmed historical
+    // parent, with exact unchanged bytes. Never overwrite an independent destination.
+    for(const op of metadata.operations){
+      if(!validId(op.record)||typeof op.path!=='string'||!(op.hash===null||hash(op.hash))||!Array.isArray(op.history))throw Error('review')
+      const candidates=[...new Map(op.history.map(([path,h])=>[path+'\0'+h,[path,h]])).values()].filter(([path,h])=>
+        (op.hash===null||path!==op.path)&&bases.get(path)===h&&!held.has(path))
+      if(!candidates.length)continue
+      const active=candidates.filter(([path])=>byPath.get(path)?.[1])
+      if(active.length>1){review=true;for(const [p] of candidates)held.add(p);continue}
+      const pair=active[0]??candidates[0], [path,base]=pair
+      held.add(path);if(op.hash!==null)held.add(op.path)
+      const source=byPath.get(path),dest=byPath.get(op.path)
+      if((source?.[1]&&source[1]!==base)||source?.[2]||
+        (op.hash!==null&&(dest?.[2]!==op.hash||(dest?.[1]&&dest[1]!==base)||(source?.[1]&&dest?.[1])||(!source?.[1]&&!dest?.[1])))){
+        review=true;continue
+      }
+      logical.push({record:op.record,path,target:op.hash===null?null:op.path,base,expected:op.hash})
+    }
+    return {intents:intents.slice(0,32),logical:intents.length?[]:logical.slice(0,32),held,skipped,review,more:intents.length>32||logical.length>32||!!(intents.length&&logical.length)}
+  }
+  function completeLogical(config,ops){
+    const bases=new Map(config.bases),staged=new Map(config.staged),applied=new Set(config.appliedIntents??[])
+    const paths=[]
+    for(const i of ops.skipped){applied.add(i.id);paths.push(i.path)}
+    for(const e of [...ops.intents,...ops.logical]){
+      const source=e.path, target=e.target
+      bases.delete(source);staged.delete(source);paths.push(source)
+      if(target){bases.set(target,e.base);paths.push(target)}
+      if(e.id)applied.add(e.id)
+    }
+    return {paths,more:true,review:ops.review||staged.size>0,bases:[...bases],staged:[...staged],appliedIntents:[...applied]}
+  }
   function complete(config,plan){
     const {common,items,more,review}=plan
-    const bases=new Map(config.bases),staged=new Map(config.staged)
+    const bases=new Map(config.bases),staged=new Map(config.staged),fresh=new Set(config.freshPaths??[])
     if(config.bases)for(const item of items){
       if(item.direction==='stage')staged.set(item.path,item.expected)
       else {
+        if(item.direction==='send'||item.direction==='receive')fresh.add(item.path)
         bases.set(item.path,item.expected)
         if(item.direction==='match'&&staged.get(item.path)===item.expected)staged.delete(item.path)
       }
     }
     return {paths:common.concat(items.map(i=>i.path)),more,review:review||staged.size>0,
-      bases:config.bases?[...bases]:undefined,staged:[...staged]}
+      bases:config.bases?[...bases]:undefined,staged:[...staged],freshPaths:[...fresh]}
   }
   function recordTransfers(config, completed) {
     const current=read()
     if(!current || current.id!==config.id)return
-    const bases=new Map(current.bases),seen=new Set(current.seen)
+    const bases=new Map(current.bases),seen=new Set(current.seen),fresh=new Set(current.freshPaths??[])
     for(const {path,expected} of completed){
+      if(!seen.has(normalize(path)))fresh.add(path)
       seen.add(normalize(path))
       bases.set(path,expected)
     }
-    change({...current,id:crypto.randomUUID(),bases:[...bases],seen:[...seen]})
+    change({...current,id:crypto.randomUUID(),bases:[...bases],seen:[...seen],freshPaths:[...fresh]})
   }
-  function start(ready, work) {
+  function start(ready, work, options={}) {
+    const once=options.once===true,hidden=()=>document.hidden&&!options.allowHidden;
     let timer, running, pending=false, retry=0, changed=false, failures=0
     function stop() {
       clearTimeout(timer)
@@ -116,11 +190,12 @@ window.slNoteAuto = (() => {
       running?.abort()
     }
     function schedule(edit=false) {
+      if(once)return
       changed ||= edit
       if (running) {pending=true;return}
       clearTimeout(timer)
       const c=read()
-      if (!c || document.hidden || !navigator.onLine || !navigator.locks) return
+      if (!c || hidden() || !navigator.onLine || !navigator.locks) return
       const now=Date.now()
       const wait=changed?2500:Math.max(700, Math.min(30000, c.last+30000-now))
       timer=setTimeout(run, Math.max(wait, retry-now, (c.retryAt||0)-now))
@@ -135,7 +210,7 @@ window.slNoteAuto = (() => {
     }
     async function execute() {
       let outcome
-      if (running || !ready() || document.hidden || !navigator.onLine) return
+      if (running || !ready() || hidden() || !navigator.onLine) return
       const c=read()
       if (!c) return
       const ctrl=new AbortController()
@@ -155,7 +230,7 @@ window.slNoteAuto = (() => {
           const seen=new Set(live.seen)
           for(const name of result.paths) seen.add(normalize(name))
           localStorage.setItem(key,JSON.stringify({...live,seen:[...seen],bases:result.bases??live.bases,
-            staged:result.staged??live.staged,last:Date.now(),review:result.review,retryAt:0,failures:0}))
+            staged:result.staged??live.staged,appliedIntents:result.appliedIntents??live.appliedIntents,freshPaths:result.freshPaths??live.freshPaths,last:Date.now(),review:result.review,retryAt:0,failures:0}))
           outcome=result
           retry=failures=0
           if(result.more){changed=true;pending=true}
@@ -177,6 +252,7 @@ window.slNoteAuto = (() => {
     }
     const wake=()=>schedule()
     const reset=()=>{stop();retry=failures=0;schedule()}
+    if(once)return {stop,edit:()=>{},wake:()=>{},run}
     window.addEventListener(key,reset)
     window.addEventListener('storage',e=>{
       if(e.key!==key && e.key!==null)return
@@ -193,5 +269,5 @@ window.slNoteAuto = (() => {
     schedule()
     return {stop,edit:()=>schedule(true),wake,run}
   }
-  return {read,enable,recordTransfers,disable:()=>change(null),plan,complete,start}
+  return {read,enable,reconfirm,recordTransfers,disable:()=>change(null),plan,complete,logicalPlan,completeLogical,start}
 })()

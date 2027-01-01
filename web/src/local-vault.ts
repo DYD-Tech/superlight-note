@@ -1,4 +1,6 @@
 import { remember } from './note-sync/local-history';
+import {prepareWebMutation,commitWebMutation,type WebIntent} from './note-sync/web-mutations';
+import {digest} from './puter-sync/revisions';
 import { getLocale } from './i18n';
 import { entryName, parentPath } from './note-name';
 import type { NoteStore, VaultItem } from './vault';
@@ -139,6 +141,33 @@ export class LocalVault implements NoteStore {
       return this.commit(rel,handle,raw,expected,active);
     });
   }
+  applyLogical(op:{path:string;target:string|null;base:string},active:()=>boolean){
+    return this.lock(async()=>{
+      if(this.external||!active())throw conflict();
+      let src:FileSystemFileHandle|undefined;
+      try{src=await this.file(op.path)}catch(e){if(!(e instanceof DOMException&&e.name==='NotFoundError'))throw e}
+      if(!src){
+        if(op.target&&await digest((await this.readEntry(op.target)).raw)!==op.base)throw conflict();
+        return;
+      }
+      const raw=await rawFile(await src.getFile());
+      if(await digest(raw)!==op.base||!active())throw conflict();
+      if(op.target){
+        const parts=op.target.split('/');parts.forEach(check);let parent=this.root;
+        for(const part of parts.slice(0,-1))parent=await parent.getDirectoryHandle(part,{create:true});
+        await absent(parent,entryName(op.target));
+        const move=(src as FileSystemFileHandle&{move?:(dir:Directory,name:string)=>Promise<void>}).move;
+        if(!move)throw conflict();
+        await remember(op.path,'rename',raw,op.target);
+        if(!active()||await rawFile(await src.getFile())!==raw)throw conflict();
+        await move.call(src,parent,entryName(op.target));if(await digest((await this.readEntry(op.target)).raw)!==op.base)throw conflict();
+      }else{
+        await remember(op.path,'delete',raw);if(!active()||await rawFile(await src.getFile())!==raw)throw conflict();
+        await (await this.parent(op.path)).removeEntry(entryName(op.path),{recursive:false});
+      }
+      if(!active())throw conflict();
+    })
+  }
   write(rel: string, text: string, expected?: string) {
     return this.lock(async () => {
       if (expected === undefined) throw conflict();
@@ -197,16 +226,19 @@ export class LocalVault implements NoteStore {
   delete(rel: string) {
     return this.lock(async () => {
       const d = await this.parent(rel);
+      let mutation:WebIntent|null=null;
       if (!this.external && /\.md$/i.test(rel)) {
         // A directory can also have a .md suffix; it is never recursively removed.
         let file: FileSystemFileHandle | undefined;
         try { file = await d.getFileHandle(entryName(rel)); }
         catch (e) { if (!(e instanceof DOMException && e.name === 'TypeMismatchError')) throw e; }
-        if (file) await remember(rel, 'delete', await rawFile(await file.getFile()));
+        if(file){const raw=await rawFile(await file.getFile());const history=await remember(rel,'delete',raw);mutation=await prepareWebMutation('delete',rel,null,raw,history)}
       }
       // Never recursively delete files outside the visible Markdown tree.
       try {
         await d.removeEntry(entryName(rel), { recursive: false });
+        if(mutation){await absent(d,entryName(rel));await commitWebMutation(mutation)}
+        if(typeof window!=='undefined')window.dispatchEvent(new Event('sl-device-saved'));
       } catch (e) {
         if (e instanceof DOMException && e.name === 'InvalidModificationError')
           throw new Error(tr('只能删除空文件夹', 'Only empty folders can be deleted'));
@@ -231,9 +263,13 @@ export class LocalVault implements NoteStore {
         throw new Error(
           tr('请在系统文件管理器中重命名，再刷新列表。', 'Rename in your file manager, then refresh.'),
         );
-      if (h.kind === 'file' && /\.md$/i.test(rel))
-        await remember(rel, 'rename', await rawFile(await (h as FileSystemFileHandle).getFile()), next);
-      await move.call(h, name);
+      let mutation:WebIntent|null=null;
+      if(h.kind==='file'&&/\.md$/i.test(rel)){
+        const raw=await rawFile(await (h as FileSystemFileHandle).getFile()),history=await remember(rel,'rename',raw,next);
+        mutation=await prepareWebMutation('rename',rel,next,raw,history);
+      }
+      await move.call(h,name);
+      if(mutation){await absent(d,entryName(rel));if(await digest((await this.readEntry(next)).raw)!==mutation.expected)throw conflict();await commitWebMutation(mutation)}
       if(typeof window!=='undefined') window.dispatchEvent(new Event('sl-device-saved'));
       return {
         rel: next,

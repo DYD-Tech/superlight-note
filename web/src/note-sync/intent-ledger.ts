@@ -1,9 +1,9 @@
-import {check,digest,validId} from '../puter-sync/revisions';
-import {durable} from './durable';
-import {safe,APP} from '../puter-sync/preview';
-import {codeOf} from '../puter-sync/worker';
-import type {Puter} from '../puter';
-import {packArchive,type ArchiveBackend,type ArchivePlan} from './intent-archive';
+import {check,digest,validId} from '../puter-sync/revisions.ts';
+import {durable} from './durable.ts';
+import {safe,APP} from '../puter-sync/preview.ts';
+import {codeOf} from '../puter-sync/worker.ts';
+import type {Puter} from '../puter.ts';
+import {packArchive,type ArchiveBackend,type ArchivePlan} from './intent-archive.ts';
 const uid=()=>crypto.randomUUID().replaceAll('-','');
 const encoder=new TextEncoder();
 const size=(s:string)=>encoder.encode(s).length;
@@ -215,6 +215,57 @@ export async function openLedger(io:LedgerIO,dbName='sl-note-intent-ledger-v1'){
     await enroll(g);
     return put({kind,id:uid(),scope:io.scope,device,note,parents:[parent],path:target,text,hash:text===null?null:await digest(text),origin:p.origin,originHash:p.originHash,pin:false});
   })}
+
+  // A real, scoped and durably recorded user mutation. The caller proves the native
+  // shared baseline separately. Never infer deletion from absence; never alter the raw original.
+  async function explicit(event:{id:string;kind:'rename'|'delete';path:string;target:string|null;expected:string}, allowRegister:boolean){return lock(async()=>{
+    check(validId(event.id)&&pathOK(event.path)&&hex(event.expected));
+    check(event.kind==='delete'?event.target===null:event.kind==='rename'&&pathOK(event.target)&&event.target!==event.path);
+    let g=await scan();
+    const job=await db.get(prefix+'job:'+event.id);
+    if(job){
+      check(job.record);
+      const e=await decode(job.record,event.id,io.scope);
+      check(isVersion(e)&&e.kind===event.kind&&e.path===(event.target??event.path)&&e.parents.length===1);
+      const parent=g.versions.get(e.parents[0]);check(parent&&parent.path===event.path&&parent.hash===event.expected);
+      if(job.pending)await publish(event.id,job.record,prefix+'job:'+event.id);
+      g=await scan();check(g.versions.has(event.id));return event.id;
+    }
+    const already=g.versions.get(event.id);
+    if(already){
+      const parent=g.versions.get(already.parents[0]);
+      check(already.kind===event.kind&&already.path===(event.target??event.path)&&already.parents.length===1&&parent?.path===event.path&&parent.hash===event.expected);
+      return event.id;
+    }
+    let candidates=review(g).filter(row=>row.tips.some(v=>v.path===event.path||v.origin===event.path));
+    if(!candidates.length){
+      check(allowRegister);
+      const note=(await digest(JSON.stringify([io.scope,event.path]))).slice(0,32);
+      const text=await io.original(event.path);
+      check(text!==null&&await digest(text)===event.expected&&size(text)<=20*1024*1024);
+      await enroll(g);
+      await put({kind:'register',id:uid(),scope:io.scope,device,note,parents:[],path:event.path,text,hash:event.expected,origin:event.path,originHash:event.expected,pin:true});
+      g=await scan();candidates=review(g).filter(row=>row.note===note);
+    }
+    check(candidates.length===1&&!candidates[0].conflict);
+    const tips=candidates[0].tips;
+    // For concurrent identical delete/rename, record our stable ID as a sibling
+    // against the exact common parent, not against an inferred new path.
+    let parent=tips.length===1&&tips[0].path===event.path&&tips[0].hash===event.expected?tips[0]:undefined;
+    if(!parent){
+      check(tips.length>0&&tips.every(v=>v.kind===event.kind&&v.path===(event.target??event.path)&&v.parents.length===1&&v.parents[0]===tips[0].parents[0]));
+      parent=g.versions.get(tips[0].parents[0]);check(parent&&parent.path===event.path&&parent.hash===event.expected);
+    }
+    check(parent.text!==null);
+    const raw=await io.original(parent.origin);check(raw!==null&&await digest(raw)===parent.originHash);
+    if(event.target!==null){
+      check(await io.original(event.target)===null);
+      check(!review(g).some(row=>row.note!==parent!.note&&row.tips.some(v=>v.text!==null&&v.path.normalize('NFC').toLowerCase()===event.target!.normalize('NFC').toLowerCase())));
+    }
+    await enroll(g);
+    await put({kind:event.kind,id:event.id,scope:io.scope,device,note:parent.note,parents:[parent.id],path:event.target??event.path,text:event.kind==='delete'?null:parent.text,hash:event.kind==='delete'?null:parent.hash,origin:parent.origin,originHash:parent.originHash,pin:false});
+    g=await scan();check(g.versions.has(event.id));return event.id;
+  })}
   async function resolve(note:string,parents:string[],selected:string,manifest:string){return lock(async()=>{
     const g=await scan(),p=g.versions.get(selected);check(g.manifest===manifest&&unique(parents)&&parents.length>=2&&p&&p.note===note&&parents.includes(selected));
     check(JSON.stringify([...parents].sort())===JSON.stringify(g.heads.get(note)?.map(v=>v.id).sort()));
@@ -336,13 +387,13 @@ export async function openLedger(io:LedgerIO,dbName='sl-note-intent-ledger-v1'){
     }
     return {state,operation:plan.operation};
   }
-  return {scan:()=>lock(scan),cached,pending,recoveryExport,resume,register,change,queueChange,resolve,acknowledge,physicalPlan:(note:string,manifest:string)=>lock(()=>physicalPlan(note,manifest)),applyPhysical,physicalReceipt,archivePlan:(ids:string[],manifest:string)=>lock(()=>archivePlan(ids,manifest)),applyArchive,archiveReceipt,close:()=>db.close(),device};
+  return {scan:()=>lock(scan),cached,pending,recoveryExport,resume,register,change,explicit,queueChange,resolve,acknowledge,physicalPlan:(note:string,manifest:string)=>lock(()=>physicalPlan(note,manifest)),applyPhysical,physicalReceipt,archivePlan:(ids:string[],manifest:string)=>lock(()=>archivePlan(ids,manifest)),applyArchive,archiveReceipt,close:()=>db.close(),device};
 }
 // Product adapter: only immutable auxiliary writes, never notes/ mutations or delete.
-export async function ledgerTransport(sdk:Puter,signal:AbortSignal):Promise<LedgerIO>{
+export async function ledgerTransport(sdk:Puter,signal:AbortSignal, purpose:'preview'|'live'='preview'):Promise<LedgerIO>{
   check(sdk.appID===APP&&sdk.auth.isSignedIn());
   const getOwner=async()=>{const u=await sdk.auth.getUser() as {uuid?:string};check(typeof u.uuid==='string'&&!!u.uuid);return u.uuid};
-  const owner=await getOwner(), scope=await digest(JSON.stringify([APP,owner,'notes/','intent-v1'])), root='sync/v1/'+scope.slice(0,32)+'/intents';
+  const owner=await getOwner(), scope=await digest(JSON.stringify([APP,owner,'notes/',purpose==='live'?'intent-live-v1':'intent-v1'])), root='sync/v1/'+scope.slice(0,32)+'/intents';
   const fs=sdk.fs;
   async function guard(){signal.throwIfAborted();check(sdk.appID===APP&&sdk.fs===fs&&sdk.auth.isSignedIn()&&await getOwner()===owner);signal.throwIfAborted()}
   async function get(path:string){

@@ -28,7 +28,7 @@ const target=window.noteTarget, auto=window.slNoteAuto
 const send=m=>sent.push(m)
 const h='a'.repeat(64), puter='puter-'+h,dav='dav-'+h, encode=value=>encodeURIComponent(JSON.stringify(value))
 const note=encode([['sample.md',h,'']])
-const cloud=encode(['sample',[['sample.md',h,'']]])
+const cloud=encode(['sample',[['sample.md',h,'']],{v:1,operations:[]}])
 target.background(send,()=>true)
 async function start(mode,active=dav,username='sample'){
   sent.length=0
@@ -131,7 +131,7 @@ for (const reason of ['conflict','collision','cancelled','root','desktop','andro
     continue
   }
   const other=reason==='conflict'?'sample.md':reason==='collision'?'Sample.md':'cloud.md'
-  const remote=encode(['sample',[[other,'b'.repeat(64),'']]])
+  const remote=encode(['sample',[[other,'b'.repeat(64),'']],{v:1,operations:[]}])
   target.receive(ticket+':ready|'+puter+'|'+note+'|'+remote)
   assert.ok(!bind())
   if(reason==='conflict'||reason==='collision'){
@@ -156,5 +156,11 @@ for (const reason of ['conflict','collision','cancelled','root','desktop','andro
   assert.equal(auto.read().bases.length,2)
   assert.ok(sent.includes('note-tree'))
   auto.disable()
+}
+{
+ const [back,go]=await start('puter');
+ target.receive(ticket+':ready|'+puter+'|'+note+'|'+encode(['sample',[['sample.md',h,'']]]));
+ assert.ok(!bind()&&!sent.some(m=>m.includes('grant:')));
+ back.click();
 }
 console.log('PASS native settings preview, cancel, compare failure, account mismatch, stale binding, two-way opt-in and DAV switch')

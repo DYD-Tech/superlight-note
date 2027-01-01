@@ -2,7 +2,7 @@
 window.noteTarget = (() => {
   let current
   let scheduler, waiting, manualPending=false
-  function background(send,ready,onUpdated){
+  function background(send,ready,onUpdated,options={}){
     const auto=window.slNoteAuto
     const android=window.NoteBatch
     if (!auto || (window.SuperlightNotes && !android)) return
@@ -43,7 +43,8 @@ window.noteTarget = (() => {
       let granted=false
       try{
         const [,rev,target,,root='']= (await request(()=>send('note-first-state:'+id))).split('|')
-        if(config.scope!==rev+'|'+target+'|'+root || !target.startsWith('puter-'))return
+        if(!target.startsWith('puter-'))return
+        if(config.scope!==rev+'|'+target+'|'+root || !/^[a-f0-9]{64}$/.test(root)){if(valid())send('note-puter-status:review');return {paths:[],more:false,review:true}}
         const response=await request(()=>{
           if(!android)send('note-first-local:'+id+'|auto')
           quiet(id+'.'+target.slice(6))
@@ -51,21 +52,36 @@ window.noteTarget = (() => {
         quiet('stop')
         const [kind,remote,local,cloud]=response.split('|')
         if(kind!=='ready'||target!==remote||!cloud)throw Error('account')
-        const rows=merge(local,cloud)
-        const plan=auto.plan(config,rows,config.receiveEdits===true)
-        const {items}=plan
+        const {rows,metadata,blocked}=merge(local,cloud)
+        const wire=await request(()=>batch('note-first-intents:'+id))
+        if(!wire.startsWith('intents|'))throw Error('review')
+        const events=JSON.parse(decodeURIComponent(wire.slice(8)))
+        const ops=auto.logicalPlan(config,rows,events,metadata)
+        ops.review ||= blocked.length>0
+        const changes=ops.intents.length+ops.logical.length
+        const filtered=rows.filter(row=>!ops.held.has(row[0])&&!blocked.includes(row[0]))
+        const plan=auto.plan(config,filtered,config.receiveEdits===true)
+        plan.review ||= ops.review
+        const items=changes?[]:plan.items
+        if(ops.skipped.length&&!changes)return auto.completeLogical(config,ops)
         if(!config.receiveEdits)plan.review ||= rows.some(([,a,b])=>a&&b&&a!==b)
-        if(!items.length)return auto.complete(config,plan)
-        const grant='note-first-grant:'+id+'|'+JSON.stringify({generation:Number(rev),account:target.slice(6),root,items})
+        if(!items.length&&!changes){const completed=auto.complete(config,plan);if(valid())send('note-puter-status:'+(completed.review?'review':'done'));return completed}
+        const grant='note-first-grant:'+id+'|'+JSON.stringify({generation:Number(rev),account:target.slice(6),root,items,intents:ops.intents,logical:ops.logical})
         granted=true
         const result=await request(()=>batch(android?'auto-'+grant:grant))
         if(result!=='granted')throw Error('grant')
         const done=await request(()=>{quiet('batch-'+id);batch('note-first-status:'+id)})
-        if(done!=='done|'+items.length)throw Error('incomplete')
+        if(done!=='done|'+(items.length+changes))throw Error('incomplete')
+        if(changes){send('note-tree');const completed=auto.completeLogical(config,ops);if(valid())send('note-puter-status:'+(completed.review?'review':'done'));return completed}
         const updated=items.filter(i=>i.direction==='pull'||i.direction==='match').map(i=>i.path)
         if(updated.length||items.some(i=>i.direction==='receive'))send('note-tree')
         if(updated.length&&valid())onUpdated?.(updated)
-        return auto.complete(config,plan)
+        const completed=auto.complete(config,plan)
+        if(valid())send('note-puter-status:'+(completed.review?'review':'done'))
+        return completed
+      }catch(error){
+        if(valid())send('note-puter-status:'+(error?.message==='review'?'review':'error'))
+        throw error
       }finally{
         waiting=null
         quiet('stop')
@@ -75,20 +91,23 @@ window.noteTarget = (() => {
         }
         send('note-first-cancel:'+id)
       }
-    })
+    },options)
+    return scheduler
   }
   function merge(local,cloud){
     const rows=JSON.parse(decodeURIComponent(local))
-    const [,remote]=JSON.parse(decodeURIComponent(cloud))
+    const [,remote,metadata]=JSON.parse(decodeURIComponent(cloud))
+    const blocked=[]
     const byPath=new Map(rows.map(row=>[row[0],row]))
     for(const [path,hash,issue] of remote){
       if(issue==='folder')continue
       const row=byPath.get(path)
+      if(issue==='branches'){blocked.push(path);continue}
       if(issue||!/^[a-f0-9]{64}$/.test(hash)||row?.[2])throw Error('review')
       if(row)row[2]=hash
       else rows.push([path,'',hash])
     }
-    return rows
+    return {rows,metadata,blocked}
   }
   async function show(zh, send, openCloud, mode, accountName='') {
     if (!['dav','puter','manual'].includes(mode)) return
@@ -139,14 +158,14 @@ window.noteTarget = (() => {
     dialog.oncancel=e=>{if(binding)e.preventDefault()}
     info.textContent = t('正在读取同步目标…','Reading target…')
     title.textContent = (service==='dav'?'WebDAV':'Puter') + t(' 笔记同步',' note sync')
-    let compared, approvedItems
+    let compared, approvedItems, rebindReview
     disableAction()
     go.textContent=t('比较','Compare')
     close.textContent = enabling ? t('取消','Cancel') : t('关闭','Close')
     close.onclick = () => dialog.close()
     const stateId = crypto.randomUUID()
     let id, timer, revision, candidate, live, confirming, root
-    const newItems = rows => rows.filter(([,a,b])=>!!a!==!!b)
+    const newItems = rows => rows.filter(([path,a,b])=>!!a!==!!b&&!((auto?.read()?.scope?.split('|')[1]===live)&&auto.read().seen.includes(path.normalize('NFC').toLowerCase())))
       .map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
     let transfer, batch
     const worker = value => window.NoteBatch ? window.NoteBatch.postMessage('note-auto:'+value) : send('note-auto:'+value)
@@ -196,7 +215,7 @@ window.noteTarget = (() => {
       finishComparison()
       binding=false
       close.disabled=false
-      compared = approvedItems = null
+      compared = approvedItems = rebindReview = null
       const previous=batch
       transfer=batch=null
       if(previous && enabling)worker('stop')
@@ -212,10 +231,14 @@ window.noteTarget = (() => {
       go.hidden=false
     }
     go.onclick = () => {
+      if(rebindReview){
+        try{auto.reconfirm(revision+'|'+live+'|'+root,rebindReview.rows,rebindReview.previous);dialog.close()}catch{status.dataset.kind='error';status.textContent=t('无法确认同步范围，请重新比较。','Could not confirm the sync scope. Compare again.')}
+        return
+      }
       if(transfer){
         if(!confirming){
           confirming=true
-          warning.textContent=t('将上传仅本地的笔记、下载仅云端的笔记。已删除的笔记可能重新出现。不会覆盖同名文件。','Upload local-only notes and download cloud-only notes. Deleted files may reappear. No replacement.')
+          warning.textContent=t('只传输未曾同步的新笔记。历史缺失和冲突保留待确认，不覆盖同名文件。','Transfer only new notes. Historical missing notes and conflicts remain for review. No replacement.')
           go.textContent=t('确认收发','Confirm')
           return
         }
@@ -387,7 +410,8 @@ window.noteTarget = (() => {
         try {
         rows = JSON.parse(decodeURIComponent(local))
         if(cloud){
-          const [name,remote]=JSON.parse(decodeURIComponent(cloud))
+          const [name,remote,logic]=JSON.parse(decodeURIComponent(cloud))
+          if(service==='puter'&&(logic?.v!==1||!Array.isArray(logic.operations)))throw Error('unsupported synchronization protocol')
           if(typeof name!=='string'||!Array.isArray(remote)||remote.length>10000) throw Error()
           if(accountName && accountName.trim().toLowerCase()!==name.trim().toLowerCase()){
             stop()
@@ -435,7 +459,13 @@ window.noteTarget = (() => {
           blocked=true
           warning.textContent=t('账号已改变，请到设置中重新连接。','Account changed. Reconnect in Settings.')
         }
-        if(enabling && target!==live){
+        const prior=auto?.read();const wanted=revision+'|'+live+'|'+root
+        const oldScope=prior?.scope?.startsWith(revision+'|'+live+'|')&&prior.scope!==wanted&&['','undefined'].includes(prior.scope.split('|')[2])&&/^[a-f0-9]{64}$/.test(root)
+        if(manual&&target===live&&oldScope&&!blocked&& !lists[0].length){
+          rebindReview={rows,previous:prior}
+          go.textContent=t('确认','Confirm')
+          warning.textContent=t('需要一次确认笔记目录。只建立内容完全一致的共同版本；历史缺失和不同内容保留待确认，不恢复已删文件。','Confirm the note folder once. Only identical contents establish a shared version. Historical missing notes and differing contents remain for review; deleted files are not restored.')
+        }else if(enabling && target!==live){
           const [unsafe,conflicts,uploads,downloads]=lists
           const count=uploads.length+downloads.length
           const items=count<=10000?newItems(rows):null
@@ -463,7 +493,7 @@ window.noteTarget = (() => {
         }else if(!blocked && !lists[0].length && target===live && target.startsWith('puter-') &&
            (window.NoteBatch||!window.SuperlightNotes) && (lists[2].length||lists[3].length)){
           transfer=newItems(rows)
-          go.textContent=t('收发新笔记','Transfer new notes')
+          if(transfer.length)go.textContent=t('收发新笔记','Transfer new notes');else{transfer=null;id=null;go.textContent=t('重新比较','Compare again');warning.textContent=t('历史缺失的笔记保留待确认，不自动恢复。','Historical missing notes remain for review, without automatic restoration.')}
         }else if(!blocked && !lists[0].length && !manual && target!==live && revision && revision!=='invalid'){
           compared=rows
           candidate=target

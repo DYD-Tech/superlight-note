@@ -82,3 +82,47 @@ task=async signal=>{a.disable();assert.ok(signal.aborted);return {paths:['stale.
 a.enable('second',[]);worker.edit();await next(2500)
 assert.equal(a.read(),null);assert.equal(timers.size,0)
 console.log('PASS opt-in, 100 saves coalesced, dirty, offline, resume, backoff, revoke, path collisions and 10k names')
+
+{
+ const w=new EventTarget(),d=new EventTarget(),map=new Map(),pending=new Map()
+ d.hidden=true;let lock=true,calls=0,serial=0
+ const net={onLine:true,locks:{request:async(_,opts,f)=>f(lock?{}:null)}}
+ runInNewContext(src,{window:w,document:d,navigator:net,crypto,Event,AbortController,Date:{now:()=>now},
+ localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)},
+ setTimeout(f,ms){pending.set(++serial,{f,ms});return serial},clearTimeout:k=>pending.delete(k)})
+ const auto=w.slNoteAuto,account='puter-'+h,root='d'.repeat(64),old='1|'+account+'|'
+ auto.enable(old,['missing.md','same.md'],[['missing.md',h,h],['same.md',h,h]],true,true)
+ const previous=auto.read();auto.reconfirm('1|'+account+'|'+root,[['same.md',h,h]],previous)
+ assert.equal(auto.read().bases.length,1)
+ assert.ok(auto.read().seen.includes('missing.md'));assert.equal(auto.read().priorScope.scope,old)
+ assert.throws(()=>auto.reconfirm('1|'+account+'|'+root,[['same.md',h,h]],previous))
+ let body=async()=>({paths:[],more:false,review:false})
+ const once=auto.start(()=>true,async(_,signal)=>{calls++;return body(signal)},{once:true,allowHidden:true})
+ assert.equal(pending.size,0)
+ const first=once.run();assert.equal(first,once.run());await first
+ assert.equal(calls,1);assert.equal(pending.size,0)
+ lock=false;await once.run();assert.equal(calls,1);assert.equal(pending.size,0)
+ lock=true;net.onLine=false;await once.run();assert.equal(calls,1)
+ net.onLine=true;body=async()=>{throw Error('offline')};await once.run();assert.equal(calls,2)
+ const backoff=auto.read().retryAt;assert.ok(backoff>now);await once.run();assert.equal(calls,2)
+ map.set('sl-new-notes-v1',JSON.stringify({...auto.read(),retryAt:0}))
+ body=signal=>new Promise(resolve=>signal.addEventListener('abort',()=>resolve({paths:['should-not-commit.md']}),{once:true}))
+ const running=once.run();await Promise.resolve();once.stop();await running
+ assert.ok(!auto.read().seen.includes('should-not-commit.md'));assert.equal(pending.size,0)
+ const event={id:'1'.repeat(32),kind:'rename',path:'same.md',target:'new.md',expected:h,account:h,generation:1,vault:'2'.repeat(32)}
+ const cfg={seen:['same.md'],bases:[['same.md',h]]}
+ const rows=[['same.md','',h],['new.md',l,'']]
+ let plan=auto.logicalPlan({seen:['same.md'],bases:[]},rows,[event],{v:1,operations:[]})
+ assert.equal(plan.intents.length,0);assert.equal(plan.review,true)
+ plan=auto.logicalPlan(cfg,rows,[event],{v:1,operations:[]})
+ assert.equal(plan.intents.length,1);assert.equal(plan.intents[0].register,true)
+ plan=auto.logicalPlan(cfg,[['same.md','',r],['new.md',l,'']],[event],{v:1,operations:[]});assert.equal(plan.intents.length,0);assert.equal(plan.review,true)
+ plan=auto.logicalPlan(cfg,[['new.md',l,'']],[event],{v:1,operations:[]});assert.equal(plan.intents.length,0);assert.equal(plan.review,true)
+ assert.throws(()=>auto.logicalPlan(cfg,rows,[event],undefined))
+ const remote={record:'3'.repeat(32),path:'same.md',hash:null,history:[['same.md',h]]}
+ plan=auto.logicalPlan(cfg,[['same.md',h,'']],[],{v:1,operations:[remote]})
+ assert.equal(plan.logical.length,1);assert.equal(plan.logical[0].target,null)
+ plan=auto.logicalPlan(cfg,[['same.md',l,'']],[],{v:1,operations:[remote]})
+ assert.equal(plan.logical.length,0);assert.equal(plan.review,true)
+ console.log('PASS hidden bounded one-shot, single-flight, offline/backoff/cancel release, old root confirmation, verified old parent/unknown hold, rename+edit and remote delete conflict')
+}

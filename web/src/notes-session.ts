@@ -132,6 +132,7 @@ export class NotesSession {
 
   /** 只有云端列表加载成功才离开欢迎页。这里不读写最近笔记的记录。 */
   enterLibrary(vault: NoteStore, items: VaultItem[]): void {
+    if(this.vault!==vault)this.vault?.close?.();
     this.backlinkIndex?.cancel();
     this.backlinkIndex = null;
     this.libraryId++;
@@ -157,6 +158,7 @@ export class NotesSession {
 
   disconnectCloud(): void {
     if (!this.vault || this.vault.local || this.vault.external) return;
+    this.vault.close?.();
     window.clearTimeout(this.saveTimer);
     this.backlinkIndex?.cancel();
     this.backlinkIndex = null;
@@ -437,7 +439,7 @@ export class NotesSession {
     window.clearTimeout(this.saveTimer);
 
     try {
-      if (!options.force && !this.vault.local) {
+      if (!options.force && !this.vault.local && current.raw===undefined) {
         const stat = await this.vault.stat(rel);
         if (this.saveState.pending !== attempt) return false;
         const modified = stat.modified ?? null;
@@ -477,8 +479,8 @@ export class NotesSession {
       }
       return !this.dirty;
     } catch (error) {
-      if (this.vault?.local && this.saveState.pending === attempt && error instanceof Error &&
-          (error.name === 'LocalConflict' || error.name === 'NotFoundError')) {
+      if (this.saveState.pending === attempt && error instanceof Error &&
+          (error.name === 'CloudConflict' || (this.vault?.local&&(error.name === 'LocalConflict' || error.name === 'NotFoundError')))) {
         this.conflict = true;
       }
       if (this.saveState.pending === attempt) this.setStatus('saveFailed', 'error', { error: errorText(error) });

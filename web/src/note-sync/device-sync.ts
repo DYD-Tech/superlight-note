@@ -6,7 +6,10 @@ import {APP,type Row} from '../puter-sync/preview';
 import {check,digest} from '../puter-sync/revisions';
 import type {Puter} from '../puter';
 import {LocalVault} from '../local-vault';
-import {publisher} from './publish';
+import {liveCloud} from './live-cloud';
+import {webMutations,acknowledgeWebMutation} from './web-mutations';
+import type {LogicalPlan} from '../auto-sync.js';
+import {pathKey} from './intent-projection';
 type Binding={v:1;generation:number;edit:number;service:'off'|'puter';account?:string;vault?:string;previous?:{account:string;vault:string}};
 const empty:Binding={v:1,generation:0,edit:0,service:'off'};
 const hex=(s:unknown,n:number)=>typeof s==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(s);
@@ -84,13 +87,14 @@ export async function deviceBinding(isolated?:{state:string;inbox:string;outbox:
        return {async read(path:string){validate(path);try{return (await local.readEntry(path)).raw}catch(e){if(e instanceof DOMException&&e.name==='NotFoundError')return null;throw e}},
          async createExclusive(path:string,text:string,binding:string){check(binding===identity(target));validate(path);await local.createNested(path,text)}};
      })();
-     const q=await openBoundTransfers(target,{current,async read(path){await verify();return fs.read(path)},async write(path,text,options){await verify();return fs.write(path,text,options)}},current,{
+     const cloud=isolated?null:await liveCloud(sdk,signal,verify);
+     const q=await openBoundTransfers(target,{current,async read(path){await verify();return cloud?cloud.read(path):fs.read(path)},async write(path,text,options){await verify();return cloud?cloud.write(path,text,options):fs.write(path,text,options)}},current,{
        async read(path){await verify();return vault.read(path)},
        async createExclusive(path,text,binding){await verify();await vault.createExclusive(path,text,binding)}
      },isolated);
-     const publish=approved.some(a=>a.direction==='push')&&!isolated?publisher(sdk,verify,signal):undefined;
+     const publish=approved.some(a=>a.direction==='push')&&cloud?cloud.publish:undefined;
      try{return await q.dispatch({target,complete:true,rows,approved,edit:next.edit,approval:crypto.randomUUID(),publish},signal)}
-     finally{q.close()}
+     finally{q.close();cloud?.close()}
    });
  }
  async function pull(sdk:Puter,observed:number,path:string,base:string,expected:string,active:()=>boolean,fixture?:LocalVault,matchOnly=false){
@@ -103,7 +107,8 @@ export async function deviceBinding(isolated?:{state:string;inbox:string;outbox:
      const local=fixture??await LocalVault.device();
      const original=(await local.readEntry(path)).raw;
      check(await digest(original)===(matchOnly?expected:base)&&active());
-     const data=await sdk.fs.read('notes/'+path);
+     const cloud=isolated?null:await liveCloud(sdk,new AbortController().signal,async()=>{check(active()&&(await state()).generation===observed&&(await accountOf(sdk)).account===account)});
+     let data:string|Blob;try{data=cloud?await cloud.read('notes/'+path):await sdk.fs.read('notes/'+path)}finally{cloud?.close()}
      check(typeof data==='string'||data.size<=20*1024*1024);
      const raw=typeof data==='string'?data:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await data.arrayBuffer());
      check(await digest(raw)===expected&&(await accountOf(sdk)).account===account&&active());
@@ -118,5 +123,30 @@ export async function deviceBinding(isolated?:{state:string;inbox:string;outbox:
      await reconcileStaged({generation:observed,account:b.account!,vault:b.vault!,app:APP},matches,active,isolated?.outbox);
    });
  }
- return {state,off,recovery,dispatch,pull,acknowledge,close:()=>db.close()};
+ async function applyOperations(sdk:Puter,observed:number,ops:LogicalPlan,signal:AbortSignal,active:()=>boolean){
+   return locked(async()=>{
+     const bound=await state(),{account}=await accountOf(sdk);
+     check(!isolated&&bound.service==='puter'&&bound.generation===observed&&bound.account===account&&bound.vault&&active());
+     const scope={generation:observed,account,vault:bound.vault};
+     const verify=async()=>{const now=await state();check(active()&&now.service==='puter'&&now.generation===scope.generation&&now.account===scope.account&&now.vault===scope.vault&&(await accountOf(sdk)).account===account)};
+     const cloud=await liveCloud(sdk,signal,verify);
+     try{
+       if(await cloud.ledger.pending())await cloud.ledger.resume();
+       const saved=await webMutations(scope);
+       for(const e of ops.intents){
+         check(saved.some(old=>old.id===e.id&&old.path===e.path&&old.target===e.target&&old.kind===e.kind&&old.expected===e.expected)&&e.base===e.expected&&e.account===account&&e.generation===scope.generation&&e.vault===scope.vault);
+         await cloud.ledger.explicit(e,e.register);const {g,p}=await cloud.view();
+         check(g.versions.has(e.id)&&!p.blocked.has(pathKey(e.path))&&(!e.target||!p.blocked.has(pathKey(e.target))));
+         await verify();await acknowledgeWebMutation(scope,e.id);
+       }
+       const vault=await LocalVault.device();
+       for(const op of ops.logical){
+         const {p}=await cloud.view(),v=p.operations.find(x=>x.record===op.record);
+         check(v&&v.hash===op.expected&&v.history.some(([path,h])=>path===op.path&&h===op.base)&&(op.target===null?v.hash===null:v.path===op.target&&v.hash!==null));
+         await verify();await vault.applyLogical(op,active);
+       }
+     }finally{cloud.close()}
+   })
+ }
+ return {state,off,recovery,dispatch,pull,acknowledge,applyOperations,close:()=>db.close()};
 }
