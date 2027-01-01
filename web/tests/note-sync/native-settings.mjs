@@ -19,7 +19,7 @@ document.createElement=tag=>{
 }
 document.createTextNode=text=>text
 document.body=node()
-const context={window,document,navigator,crypto,Event,AbortController,
+const context={window,document,navigator,crypto,Event,AbortController,TextEncoder,
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   setTimeout:()=>1,clearTimeout(){}}
 for(const file of ['auto-sync','sync-target'])runInNewContext(readFileSync(new URL('../../src/'+file+'.js',import.meta.url),'utf8'),context)
@@ -43,8 +43,8 @@ for(const mode of ['cancel','error','wrong-account','stale','ok']){
   const [cancel,go]=await start('puter',dav,mode==='wrong-account'?'other':'sample')
   if(mode==='error')target.receive(ticket+':error')
   else preview()
-  go.click()
   assert.ok(!bind())
+  if(mode==='ok')assert.equal(go.textContent,'开启同步')
   if(mode!=='cancel')go.click()
   if(mode==='stale'||mode==='ok'){
     assert.ok(bind())
@@ -68,4 +68,40 @@ assert.ok(bind())
 assert.ok(auto.read())
 target.receive(ticket+':state|2|'+dav+'|'+puter+'|vault')
 assert.equal(auto.read(),null)
+for (const reason of ['conflict','collision','cancelled','root','desktop','android']){
+  const mobile=reason==='android'
+  if(mobile) window.NoteBatch={postMessage:send}
+  const [back,yes]=await start('puter')
+  if(reason==='cancelled'){
+    target.receive(ticket+':cancelled')
+    assert.ok(!bind())
+    continue
+  }
+  const other=reason==='conflict'?'sample.md':reason==='collision'?'Sample.md':'cloud.md'
+  const remote=encode(['sample',[[other,'b'.repeat(64),'']]])
+  target.receive(ticket+':ready|'+puter+'|'+note+'|'+remote)
+  assert.ok(!bind())
+  if(reason==='conflict'||reason==='collision'){
+    assert.equal(yes.textContent,'重新比较')
+    back.click()
+    continue
+  }
+  yes.click();yes.click()
+  assert.equal(sent.filter(m=>m.startsWith('note-first-bind:')).length,1)
+  assert.ok(!sent.some(m=>m.includes('grant:')))
+  target.receive(ticket+':state|2|'+puter+'|'+dav+'|'+(reason==='root'?'changed':'vault'))
+  const grant=sent.find(m=>m.includes('note-first-grant:'))
+  if(reason==='root'){assert.ok(!grant);back.click();continue}
+  assert.equal(grant.startsWith('auto-'),mobile)
+  const job=grant.split(':')[1].split('|')[0]
+  const plan=JSON.parse(grant.slice(grant.indexOf('|')+1))
+  assert.equal(plan.root,'vault')
+  assert.deepEqual(plan.items.map(r=>[r.path,r.direction]),[['sample.md','send'],['cloud.md','receive']])
+  target.receive(job+':granted')
+  assert.equal(sent.at(-1),'note-auto:batch-'+job)
+  target.receive(job+':done|2')
+  assert.equal(auto.read().bases.length,2)
+  assert.ok(sent.includes('note-tree'))
+  auto.disable()
+}
 console.log('PASS native settings preview, cancel, compare failure, account mismatch, stale binding, two-way opt-in and DAV switch')

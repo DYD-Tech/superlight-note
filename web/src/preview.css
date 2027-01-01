@@ -33,7 +33,7 @@ body:has(#preview) {
 }
 #preview p,
 #preview small,
-#status {
+#preview #status {
   color: var(--sb-text);
   margin: 0;
 }

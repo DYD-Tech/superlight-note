@@ -92,6 +92,7 @@ window.noteTarget = (() => {
   }
   async function show(zh, send, openCloud, mode, accountName='') {
     if (!['dav','puter','manual'].includes(mode)) return
+    const enabling = mode==='puter'
     const manual = mode==='manual'
     const service = manual ? 'puter' : mode
     const auto = window.slNoteAuto
@@ -111,24 +112,35 @@ window.noteTarget = (() => {
     const dialog = document.createElement('dialog')
     dialog.className = 'note-panel note-dialog'
     dialog.setAttribute('aria-label', t('笔记同步','Note sync'))
-    dialog.innerHTML = '<div class="note-dialog-body"><div class="note-dialog-title"></div><p class="note-dialog-copy"></p><div role="status" class="note-dialog-copy"></div></div><footer class="note-dialog-actions"><button type="button"></button><button type="button" class="note-primary"></button></footer>'
+    dialog.innerHTML = '<div class="note-dialog-body"><div class="note-dialog-title"></div><p class="note-dialog-copy"></p><div role="status" class="note-dialog-copy status"></div></div><footer class="note-dialog-actions"><button type="button"></button><button type="button" class="note-primary"></button></footer>'
     const body = dialog.firstChild
     body.style.overflow = 'auto'
     const [title, info, status] = body.children
     const [close, go] = dialog.querySelectorAll('button')
     let binding=false
     dialog.oncancel=e=>{if(binding)e.preventDefault()}
-    title.textContent = t('笔记同步','Note sync')
     info.textContent = t('正在读取同步目标…','Reading target…')
     title.textContent = (service==='dav'?'WebDAV':'Puter') + t(' 笔记同步',' note sync')
-    let compared
+    let compared, approvedItems
     go.disabled=true
     go.textContent=t('比较','Compare')
-    close.textContent = t('关闭','Close')
+    close.textContent = enabling ? t('取消','Cancel') : t('关闭','Close')
     close.onclick = () => dialog.close()
     const stateId = crypto.randomUUID()
     let id, timer, revision, candidate, live, confirming, root
+    const newItems = rows => rows.filter(([,a,b])=>!!a!==!!b)
+      .map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
     let transfer, batch
+    const worker = value => window.NoteBatch ? window.NoteBatch.postMessage('note-auto:'+value) : send('note-auto:'+value)
+    function beginTransfer(){
+      batch=crypto.randomUUID()
+      go.disabled=true
+      close.textContent=t('取消','Cancel')
+      status.textContent=t('正在同步…','Syncing…')
+      const data={generation:Number(revision),account:live.slice(6),items:transfer}
+      if(root)data.root=root
+      sendBatch((enabling && window.NoteBatch?'auto-':'')+'note-first-grant:'+batch+'|'+JSON.stringify(data))
+    }
     function sendBatch(message) {
       if(batch && !message.startsWith('note-first-revoke:')){
         clearTimeout(timer)
@@ -147,9 +159,10 @@ window.noteTarget = (() => {
     function stop() {
       binding=false
       close.disabled=false
-      compared = null
+      compared = approvedItems = null
       const previous=batch
       transfer=batch=null
+      if(previous && enabling)worker('stop')
       if(previous) sendBatch('note-first-revoke:'+previous)
       clearTimeout(timer)
       if (id) send('note-first-cancel:'+id)
@@ -168,19 +181,14 @@ window.noteTarget = (() => {
           go.textContent=t('确认收发','Confirm')
           return
         }
-        batch=crypto.randomUUID()
-        go.disabled=true
-        close.textContent=t('取消','Cancel')
-        status.textContent=t('正在核对授权…','Checking access…')
-        sendBatch('note-first-grant:'+batch+'|'+JSON.stringify({generation:Number(revision),account:live.slice(6),items:transfer}))
+        beginTransfer()
         return
       }
       if (candidate) {
         if(!revision || revision==='invalid') return
-        if (!confirming) {
+        if (!confirming && !enabling) {
           confirming=true
-          warning.textContent=service==='dav' ? t('改用 WebDAV 同步笔记，停止 Puter 笔记同步。','Use WebDAV for notes and stop Puter note sync.') :
-            t('停止 WebDAV 笔记同步。自动收发新笔记，一致的笔记修改后先备份再更新。请勿同时编辑同一文件。已有单边文件需另行确认收发。','Stop WebDAV for notes. New notes sync automatically. Matching notes are backed up before updates. Avoid concurrent edits. Existing one-sided files require confirmation.')
+          warning.textContent=t('改用 WebDAV 同步笔记，停止 Puter 笔记同步。','Use WebDAV for notes and stop Puter note sync.')
           go.textContent=t('确认','Confirm')
           return
         }
@@ -205,6 +213,8 @@ window.noteTarget = (() => {
         return
       }
       if (id) return
+      info.textContent=t('比较本地和云端笔记，不修改文件。','Compare local and cloud notes without making changes.')
+      warning.textContent=''
       id = crypto.randomUUID()
       go.disabled = true
       status.textContent = t('正在比较…','Comparing…')
@@ -220,7 +230,8 @@ window.noteTarget = (() => {
         if(batch && job===batch){
           clearTimeout(timer)
           if(payload==='granted'){
-            if(!window.NoteBatch)openCloud('batch-'+batch)
+            if(enabling)worker('batch-'+batch)
+            else if(!window.NoteBatch)openCloud('batch-'+batch)
             status.textContent=t('正在同步…','Syncing…')
           }
           if(payload==='granted'||payload==='running'){
@@ -233,6 +244,7 @@ window.noteTarget = (() => {
           close.textContent=t('关闭','Close')
           go.textContent=t('重新比较','Compare again')
           status.textContent=payload.startsWith('done|')?t('已核验 ','Verified ')+payload.slice(5)+' / '+count:t('同步未完成，请重新比较。','Sync incomplete. Compare again.')
+          if(enabling) info.textContent=t('已开启 Puter 笔记同步。','Puter note sync is on.')
           if(payload==='done|'+count){
             // The batch verified both copies. Preserve the other approved baselines.
             const cfg=auto?.read()
@@ -242,21 +254,27 @@ window.noteTarget = (() => {
               }
             }
             send('note-tree')
+            if(enabling && !warning.textContent)return dialog.close()
           }
           return
         }
         if ((job===stateId || job===id) && payload?.startsWith('state|')) {
           const [,rev,active,,library='']=payload.split('|')
+          if(job===stateId && revision!==undefined)return
+          if(job!==stateId && (!binding || active!==candidate || root!==library)){
+            stop()
+            status.textContent=t('同步目标已变化，请重新打开设置。','Target changed. Reopen Settings.')
+            go.disabled=true
+            return
+          }
           root=library
           revision=rev
           live=active
           if(job===stateId){
             if(manual && !active.startsWith('puter-'))return dialog.close()
-            info.textContent=t('比较本地和云端笔记，不修改文件。','Compare local and cloud notes without making changes.')
             go.disabled=false
             go.click()
           }else{
-            if(active!==candidate)return dialog.close()
             id=null
             binding=false
             close.disabled=false
@@ -268,16 +286,18 @@ window.noteTarget = (() => {
               status.textContent=t('目标已切换，但自动同步未开启。请检查存储空间。','Target changed but automatic sync failed. Check local storage.')
               return
             }
-            const transferRows=compared.filter(([,a,b])=>!!a!==!!b)
+            const transferRows=approvedItems || []
             if(service!=='puter'||!transferRows.length)return dialog.close()
             stop()
-            transfer=transferRows.map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
-            info.textContent=t('已开启同步。是否收发已有的单边笔记？','Sync enabled. Transfer existing one-sided notes?')
-            go.textContent=t('收发笔记','Transfer notes')
+            transfer=transferRows
+            info.textContent=t('已开启 Puter 笔记同步。','Puter note sync is on.')
+            beginTransfer()
           }
           return
         }
         if (!id || job !== id) return
+        if (payload==='cancelled' && !binding)return dialog.close()
+        if (binding && payload!=='error')return
         if (payload === 'wait') {
           timer = setTimeout(() => send('note-first-poll:'+id), 350)
           return
@@ -286,10 +306,11 @@ window.noteTarget = (() => {
         go.disabled=false
         status.textContent = t('未能完整比较。请检查 WebDAV 设置、目录权限和网络后重试。','Comparison incomplete. Check WebDAV, permissions and network.')
         if (payload === 'error') {
+          info.textContent=''
           stop()
           go.textContent=t('重试','Retry')
           status.textContent=t('操作未完成。请检查授权、目录和同步状态，重新打开后再试。','Not completed. Check access and sync status, then reopen.')
-          if(!revision)go.onclick=()=>dialog.close()
+          if(!revision){go.textContent=t('关闭','Close');go.onclick=()=>dialog.close()}
           return
         }
         const [kind,target,local,cloud]=payload.split('|')
@@ -306,13 +327,14 @@ window.noteTarget = (() => {
             status.textContent=t('笔记与浏览器登录的 Puter 账号不同，请先切换账号。','Different Puter accounts. Switch accounts first.')
             return
           }
-          user=String(name).slice(0,100)+' · '
+          user=String(name).slice(0,100)
+          if(!Array.isArray(rows)||rows.length>10000||rows.some(([path,hash,remote])=>typeof path!=='string'||!path||!(/^[a-f0-9]{64}$/.test(hash))||remote))throw Error()
           const byPath=new Map(rows.map(row=>[row[0],row]))
           for(const [path,hash,issue] of remote){
             if(typeof path!=='string'||!path||path.length>4096||typeof issue!=='string')throw Error()
             if(issue==='folder') continue
             const row=byPath.get(path)
-            if(issue || !/^[a-f0-9]{64}$/.test(hash) || row?.[2]){
+            if(issue || typeof hash!=='string' || !/^[a-f0-9]{64}$/.test(hash) || row?.[2]){
               blocked=true
               rows.push([path,'','',true])
             }else if(row)row[2]=hash
@@ -336,16 +358,41 @@ window.noteTarget = (() => {
             lists[group.length>1 || unsafe ? 0 : !a ? 3 : !b ? 2 : a===b ? 4 : 1].push(path)
         }
         status.textContent = rows.length ? t('预览完成 · 未写入','Preview complete · No writes') : t('未找到笔记','No notes found')
-        status.prepend(user)
+        if(user)status.prepend(user+' · ')
         const labels = zh ? ['需检查','同名异文','仅本地','仅云端','内容一致'] : ['Review','Conflicts','Local only','Cloud only','Identical']
-        if(!target.startsWith(service+'-') || (service==='puter'&&!cloud))blocked=true
+        if(!target.startsWith(service+'-') || (service==='puter'&&(!cloud || !/^puter-[a-f0-9]{64}$/.test(target))))blocked=true
         if(manual && target!==live) {
           blocked=true
           warning.textContent=t('账号已改变，请到设置中重新连接。','Account changed. Reconnect in Settings.')
         }
-        if(!blocked && !lists[0].length && target===live && target.startsWith('puter-') &&
+        if(enabling && target!==live){
+          const [unsafe,conflicts,uploads,downloads]=lists
+          const count=uploads.length+downloads.length
+          const items=count<=10000?newItems(rows):null
+          // Native grants allow 4 MB including the ticket, account and library identifier.
+          const tooMany=!items || (count>0 && new TextEncoder().encode(JSON.stringify(items)).length>3999600)
+          info.textContent=user?t('Puter 账号 · ','Puter account · ')+user:''
+          status.textContent=rows.length?'':t('本地和云端都没有笔记。','No notes on either side.')
+          labels.splice(0,5,...(zh?['需检查','同名但内容不同','将上传','将下载','内容一致']:['Review','Different contents','Upload','Download','Identical']))
+          if(blocked || unsafe.length || conflicts.length || tooMany || !revision || revision==='invalid'){
+            stop()
+            go.textContent=t('重新比较','Compare again')
+            warning.textContent=conflicts.length?t('请先处理同名笔记。两边的文件都不会被覆盖。','Resolve conflicting notes first. Neither copy will be replaced.'):
+              tooMany?t('笔记过多，无法一次同步。','Too many notes for a single transfer.'):t('无法安全比较，请检查账号和笔记后重试。','Check the account and notes before retrying.')
+          }else{
+            compared=rows
+            approvedItems=items
+            candidate=target
+            go.textContent=t('开启同步','Enable sync')
+            warning.textContent=[
+              live.startsWith('dav-')||live==='legacy'?t('开启后，笔记将改用 Puter 同步。','Puter will handle note sync.'):t('此后将自动同步笔记。','Notes will sync automatically.'),
+              count?t('仅一端有的笔记会同步到另一端，已删除的笔记可能重新出现。','Notes on only one side will be copied. Deleted notes may reappear.'):'',
+              t('更新前会备份，请勿同时编辑同一篇笔记。','Updates are backed up. Avoid editing the same note on two devices at once.')
+            ].filter(Boolean).join(zh?'':' ')
+          }
+        }else if(!blocked && !lists[0].length && target===live && target.startsWith('puter-') &&
            (window.NoteBatch||!window.SuperlightNotes) && (lists[2].length||lists[3].length)){
-          transfer=rows.filter(([,a,b])=>!!a!==!!b).map(([path,a,b])=>({path,direction:a?'send':'receive',expected:a||b}))
+          transfer=newItems(rows)
           go.textContent=t('收发新笔记','Transfer new notes')
         }else if(!blocked && !lists[0].length && !manual && target!==live && revision && revision!=='invalid'){
           compared=rows
@@ -359,7 +406,8 @@ window.noteTarget = (() => {
           if (!paths.length) return
           const details = document.createElement('details'), summary = document.createElement('summary')
           summary.textContent = labels[i]+' · '+paths.length
-          details.append(summary,document.createTextNode(paths.join('\n')))
+          details.append(summary)
+          details.ontoggle=()=>{if(details.open && !summary.nextSibling)details.append(document.createTextNode(paths.join('\n')))}
           details.style.whiteSpace = 'pre-wrap'
           status.append(details)
         })

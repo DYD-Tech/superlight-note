@@ -1,6 +1,7 @@
 import { offerImport } from './import-panel';
 import './style.css';
 import './preview.css';
+import './note-overlays.css';
 import { loadPuter, type Puter } from './puter';
 import { APP, inspection, manifestDigest, classify, type Row } from './puter-sync/preview';
 const zh = (new URLSearchParams(location.search).get('lang') || navigator.language).startsWith('zh');
@@ -66,6 +67,31 @@ close.onclick = () => {
   if (parent !== window) parent.postMessage('note-preview-close', 'https://app.superlight');
   else window.close();
 };
+// The two native hosts compare in their own notes page. Only ask here for missing consent.
+$('#preview').hidden = hosted;
+if (manual) {
+  if ((window as any).NoteDigest || /Android/.test(navigator.userAgent)) document.documentElement.setAttribute('data-note-layout','mobile');
+  const dialog = document.createElement('dialog');
+  dialog.className = 'note-panel note-dialog';
+  dialog.setAttribute('aria-labelledby','sync-heading');
+  const body = document.createElement('div'), heading = document.createElement('div');
+  body.className = 'note-dialog-body';
+  heading.className = 'note-dialog-title';
+  heading.id = 'sync-heading';
+  heading.textContent = t('Puter 笔记同步','Puter note sync');
+  status.className = 'note-dialog-copy status';
+  body.append(heading, status);
+  const actions = document.createElement('footer');
+  actions.className = 'note-dialog-actions';
+  connect.className = 'note-primary';
+  scan.hidden = false;
+  scan.textContent = t('取消','Cancel');
+  actions.append(scan,connect);
+  dialog.append(body,actions);
+  document.body.append(dialog);
+  dialog.showModal();
+  dialog.oncancel = event => { event.preventDefault(); scan.click(); };
+}
 const labels = {
   attachment: t('附件待核对', 'Check attachments'),
   add: t('可新增', 'New'),
@@ -167,9 +193,16 @@ for (const [trigger, input] of [
   };
 }
 select.onchange = clear;
+let delivered = false;
 function busy(value: boolean) {
   for (const el of [connect, select, button('#clear'), button('#file'), button('#folder')])
     el.disabled = value;
+  if (manual) {
+    connect.hidden = value || delivered;
+    if (value) status.textContent = t('正在比较笔记…','Comparing notes…');
+    else if (!status.textContent) status.textContent = t('请授权极轻笔记访问已连接的 Puter 账号。','Authorize Superlight Note with your connected Puter account.');
+    return;
+  }
   scan.hidden = !value && !owner;
   scan.textContent = value ? t('取消', 'Cancel') : t('开始预览', 'Preview');
 }
@@ -181,8 +214,7 @@ function cancel() {
 }
 function reset() {
   owner = '';
-  if (hosted) document.getElementById('verified-ledger')?.setAttribute('hidden','');
-  scan.hidden = true;
+  scan.hidden = !manual;
   files = [];
   selected();
   select.replaceChildren();
@@ -232,12 +264,11 @@ async function run(authorize: boolean, gesture = false) {
       }
     }
     if (owner && key !== owner) throw Error('identity');
-    if (automatic) owner=key;
-    if (authorize) {
+    if (automatic || manual) owner=key;
+    if (authorize && !hosted) {
       const ids = first ? [] : await api.vaults();
       control.signal.throwIfAborted();
       owner = key;
-      if (hosted && expectedOwner) document.getElementById('verified-ledger')?.removeAttribute('hidden');
       $('#account').textContent = name;
       $('#options').hidden = false;
       connect.textContent = t('刷新账户', 'Refresh');
@@ -264,6 +295,8 @@ async function run(authorize: boolean, gesture = false) {
           if(data.length>4000000) throw Error('budget');
           control.signal.throwIfAborted();
           port.postMessage('note-digest:'+ticket+':'+account+':'+data);
+          delivered = true;
+          if (manual) scan.textContent = t('返回笔记','Return to notes');
           status.textContent = t('请返回笔记查看比较结果。','Return to notes to review the comparison.');
           return;
         }
@@ -344,6 +377,7 @@ async function run(authorize: boolean, gesture = false) {
     abortWorker();
     const code = typeof e === 'string' ? e : (failure?.error ?? failure?.code ?? failure?.message);
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
+    if (manual && sdk?.auth.isSignedIn()) connect.textContent = t('重试','Retry');
     status.textContent =
       code === 'incomplete'
         ? t(
@@ -380,7 +414,16 @@ async function run(authorize: boolean, gesture = false) {
   }
 }
 connect.onclick = () => void run(true, true);
-scan.onclick = () => (active ? cancel() : void run(false));
+scan.onclick = () => {
+  if (!manual) return active ? cancel() : void run(false);
+  scan.disabled = true;
+  cancel();
+  const w = window as any;
+  if (!delivered) (w.NoteDigest ?? w.__slBridge ?? w.chrome?.webview)?.postMessage('note-cancel:'+ticket);
+  status.textContent = t('请返回笔记。','Return to notes.');
+  connect.hidden = true;
+  if (delivered && !w.NoteDigest && document.visibilityState === 'visible') window.close();
+};
 window.addEventListener('pagehide', () => {
   cancel();
   reset();
@@ -388,19 +431,10 @@ window.addEventListener('pagehide', () => {
 });
 reset();
 busy(false);
-if (!batch) {
+if (!hosted) {
   const ledger=document.createElement('button');ledger.type='button';
   ledger.textContent=t('跨设备同步操作记录（预览）','Cross-device sync operations (preview)');
-  ledger.hidden=hosted;
-  ledger.onclick=async()=>{
-    if (hosted) {
-      if (!sdk || !owner || !expectedOwner) return;
-      const user=await sdk.auth.getUser() as {uuid?:string};
-      if (!user.uuid || await accountKey(sdk.appID,user.uuid)!==expectedOwner) return reset();
-    }
-    void import('./note-sync/intent-panel').then(m=>m.showIntentPanel(t));
-  };
-  if (hosted) ledger.id='verified-ledger';
+  ledger.onclick=()=>void import('./note-sync/intent-panel').then(m=>m.showIntentPanel(t));
   $('#intro').after(ledger);
 }
 if(device){
@@ -412,6 +446,7 @@ if (parent !== window) parent.postMessage('note-preview-ready', 'https://app.sup
 if(automatic){
   void run(false)
 }else if(batch){
+  $('#preview').hidden = route.get('auto') === '1';
   const ctrl=new AbortController();
   active=ctrl;
   connect.hidden=true;
@@ -449,4 +484,4 @@ if(automatic){
     section.hidden = target.value !== 'puter';
     if (!section.hidden) void run(true);
   };
-} else void run(true);
+} else if (!hosted || manual) void run(true);
