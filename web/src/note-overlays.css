@@ -5,18 +5,17 @@
   --note-panel-ink: #202328;
   --note-panel-sub: #646b75;
   --note-panel-rule: #e7e9ed;
-  --touch-card-shadow: 0 12px 32px -10px #26375229, 0 2px 6px #1b2b450b;
   --note-panel-hover: #f1f3f6;
   --note-panel-accent: #0765d7;
   --note-panel-danger: #c73032;
   --note-panel-field: #e1e6ec;
   --note-panel-field-hover: #b6c0cd;
-  --note-panel-edge: #121f3515;
-  --note-panel-elevation: 0 16px 38px -12px #26375233, 0 3px 8px #1b2b4510;
+  --note-panel-edge: #00000021;
+  --note-panel-elevation: 0 14px 48px -9px #00000038,0 0 5px #00000017;
 }
 
 :root {
-  --note-panel-shadow: var(--note-panel-elevation), 0 0 0 1px var(--note-panel-edge);
+  --note-panel-shadow: 0 0 0 1px var(--note-panel-edge), var(--note-panel-elevation);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -24,14 +23,13 @@
     --note-panel-ink: #f1f2f4;
     --note-panel-sub: #b5bcc6;
     --note-panel-rule: #3d4046;
-    --touch-card-shadow: 0 12px 32px -10px #05081152, 0 2px 6px #00000022;
     --note-panel-hover: #35383f;
     --note-panel-accent: #0765d7;
     --note-panel-danger: #ff8983;
     --note-panel-field: #464a52;
     --note-panel-field-hover: #727985;
-    --note-panel-edge: #ffffff21;
-    --note-panel-elevation: 0 16px 40px -10px #06081160, 0 3px 9px #0002;
+    --note-panel-edge: #ffffff2b;
+    --note-panel-elevation: 0 14px 48px -9px #00000066,0 0 5px #00000030;
   }
 }
 :root[data-theme="dark"] {
@@ -39,14 +37,13 @@
   --note-panel-ink: #f1f2f4;
   --note-panel-sub: #b5bcc6;
   --note-panel-rule: #3d4046;
-  --touch-card-shadow: 0 12px 32px -10px #05081152, 0 2px 6px #00000022;
   --note-panel-hover: #35383f;
   --note-panel-accent: #0765d7;
   --note-panel-danger: #ff8983;
   --note-panel-field: #464a52;
   --note-panel-field-hover: #727985;
-  --note-panel-edge: #ffffff21;
-  --note-panel-elevation: 0 16px 40px -10px #06081160, 0 3px 9px #0002;
+  --note-panel-edge: #ffffff2b;
+  --note-panel-elevation: 0 14px 48px -9px #00000066,0 0 5px #00000030;
 }
 
 .note-panel {
@@ -59,8 +56,8 @@
   box-shadow: var(--note-panel-shadow);
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
 }
-:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-panel {
-  --note-panel-shadow: var(--touch-card-shadow), 0 0 0 1px var(--note-panel-edge);
+:is(:root[data-note-layout="mobile"], :root:has(#app.shell-mobile)) .note-panel:is(.note-menu-touch, .note-dialog) {
+  --note-panel-shadow: 0 0 0 1px var(--note-panel-edge);
 }
 .note-panel :is(button, input) { font-family: inherit; }
 .note-panel button:focus-visible {

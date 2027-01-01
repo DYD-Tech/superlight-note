@@ -8,6 +8,8 @@
   --accent: #245fe1;
   --paper: #f7f6f3;
   --surface: #fff;
+  /* This public entry does not load the editor stylesheet. Match its Card V5. */
+  --language-menu-shadow: 0 0 0 1px #00000021, 0 14px 48px -9px #00000038, 0 0 5px #00000017;
   --promise-paper: #f3f5fb;
   --promise-border: #e5eaf5;
 }
@@ -54,11 +56,12 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
   inset: calc(100% + .5rem) 0 auto auto;
   min-width: 9.5rem;
   padding: .375rem;
-  border: 1px solid var(--rule);
+  border: 1px solid transparent;
   border-radius: .65rem;
   background: var(--surface);
-  box-shadow: 0 .5rem 1.5rem rgb(36 32 27 / 10%);
+  box-shadow: var(--language-menu-shadow);
 }
+@media (forced-colors: active) { .language-options { border-color: CanvasText; } }
 .language-options a {
   display: flex;
   align-items: center;
@@ -158,7 +161,7 @@ html[lang="en"] h1 { font-size: clamp(2.75rem, 7vw, 5.7rem); }
   .promise-reasons > div + div { padding-top: 1rem; border-inline-start: 0; border-top: 1px solid var(--promise-border); }
 }
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; background: #1e1e1d; color: #f0efec; --muted: #c1beb7; --rule: #3d3c38; --accent: #789fff; --paper: #282725; --surface: #232321; --promise-paper: #222632; --promise-border: #383e4e; }
+  :root { color-scheme: dark; background: #1e1e1d; color: #f0efec; --muted: #c1beb7; --rule: #3d3c38; --accent: #789fff; --paper: #282725; --surface: #232321; --language-menu-shadow: 0 0 0 1px #ffffff2b, 0 14px 48px -9px #00000066, 0 0 5px #00000030; --promise-paper: #222632; --promise-border: #383e4e; }
   .primary { color: #111928; }
   .primary:hover { background: #a6beff; }
 }
