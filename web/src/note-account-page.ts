@@ -29,6 +29,8 @@ let stopped=false,presented=false,busy=false,reset=false;
 function stop(notify:boolean){
   if(stopped)return;
   stopped=true;connect.hidden=true;connect.disabled=true;
+  status.dataset.kind='normal';
+  status.textContent=t('已取消连接。','Connection cancelled.');
   if(notify && port && ticket) port.postMessage('note-cancel:'+ticket[1]);
 }
 cancel.onclick=()=>stop(true);
@@ -41,9 +43,10 @@ async function hash(uuid:string){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode([APP,uuid,'notes/'].join('\n')));
   return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 }
-function showAction(text:string,action:string){
+function showAction(text:string,action:string,failed=false){
   if(stopped)return;
   status.textContent=text;
+  status.dataset.kind=failed?'error':'normal';
   connect.textContent=action;
   connect.hidden=false;
   connect.disabled=false;
@@ -52,12 +55,13 @@ function showAction(text:string,action:string){
     port.postMessage('note-consent-ready:'+ticket[1]);
   }
 }
-const authorize=t('授权','Authorize'), retry=t('重试','Retry'), switchAccount=t('切换账号','Switch account');
+const connectAction=t('连接','Connect'), retry=t('重试','Retry'), reconnect=t('重新连接','Reconnect');
 async function check(gesture:boolean) {
   if(busy||stopped||!port||!ticket)return;
   busy=true;connect.hidden=true;connect.disabled=true;
   if(document.activeElement===connect)title.focus({preventScroll:true});
-  status.textContent=t('正在检查笔记访问权限…','Checking note access…');
+  status.dataset.kind='normal';
+  status.textContent=t('正在检查连接…','Checking connection…');
   try{
     const sdk:Puter=await loadPuter();
     if(stopped)return;
@@ -71,8 +75,8 @@ async function check(gesture:boolean) {
       reset=false;
     }
     if(!sdk.auth.isSignedIn()){
-      if(!gesture){showAction(t('请授权极轻笔记访问 Puter 账号。','Authorize the note app with your Puter account.'),authorize);return}
-      status.textContent=t('正在等待 Puter 授权…','Waiting for Puter authorization…');
+      if(!gesture){showAction(t('连接 Puter 账号后，可在同步设置中开启笔记同步。','Connect your Puter account to enable note sync in Settings.'),connectAction);return}
+      status.textContent=t('正在连接 Puter…','Connecting to Puter…');
       await sdk.auth.signIn();
       if(stopped)return;
     }
@@ -84,7 +88,7 @@ async function check(gesture:boolean) {
     if(ticket[2] && owner!==ticket[2]){
       if(gesture){await sdk.auth.signOut();if(stopped)return}
       reset=sdk.auth.isSignedIn();
-      showAction(t('请连接原来的笔记账号。不会切换现有同步目标。','Connect the original note account. The sync target will not change.'),switchAccount);
+      showAction(t('请连接原来的笔记账号。不会切换现有同步目标。','Connect the original note account. The sync target will not change.'),reconnect);
       return;
     }
     const label=user.username?.trim();
@@ -92,16 +96,16 @@ async function check(gesture:boolean) {
     if(!sdk.auth.isSignedIn())throw Error('identity');
     stopped=true;
     port.postMessage('note-account:'+ticket[1]+':'+owner+':'+encodeURIComponent(label));
-    status.textContent=t('已提交授权结果，请以同步设置为准。','Authorization submitted. See sync settings for the result.');
+    status.textContent=t('已提交连接结果，请以同步设置为准。','Connection result submitted. See sync settings for the result.');
   }catch(e){
     if(stopped)return;
     const code=typeof e==='string'?e:(e as {error?:string;code?:string;message?:string})?.error??(e as {code?:string})?.code??(e as Error)?.message;
     if(['token_invalid','invalid_token','token_expired','unauthorized'].includes(code??'')){
       reset=true;
-      showAction(t('笔记授权已过期，请重新授权。','Note access expired. Authorize again.'),authorize);
+      showAction(t('Puter 连接已失效，请重新连接。','Puter connection expired. Reconnect.'),reconnect);
     }else if(code==='auth_window_closed'){
-      showAction(t('已取消登录。','Sign-in cancelled.'),authorize);
-    }else showAction(t('连接失败，请检查网络和账号后重试。','Could not connect. Check your network and account.'),retry);
+      showAction(t('已取消连接。','Connection cancelled.'),connectAction);
+    }else showAction(t('连接失败，请检查网络和账号后重试。','Could not connect. Check your network and account.'),retry,true);
   }finally{busy=false}
 }
 connect.onclick=()=>void check(true);

@@ -154,6 +154,7 @@ window.noteTarget = (() => {
       batch=crypto.randomUUID()
       disableAction()
       close.textContent=t('取消','Cancel')
+      status.dataset.kind='normal'
       status.textContent=t('正在同步…','Syncing…')
       const data={generation:Number(revision),account:live.slice(6),items:transfer}
       if(root)data.root=root
@@ -254,6 +255,7 @@ window.noteTarget = (() => {
       warning.textContent=''
       id = crypto.randomUUID()
       disableAction()
+      status.dataset.kind='normal'
       status.textContent = t('正在比较本机和云端笔记…','Comparing local and cloud notes…')
       if (service==='puter') {
         if(enabling && window.SuperlightNotes && !window.NoteBatch)return current.receive(id+':error')
@@ -278,7 +280,8 @@ window.noteTarget = (() => {
           if(payload==='granted'){
             if(enabling)worker('batch-'+batch)
             else if(!window.NoteBatch)openCloud('batch-'+batch)
-            status.textContent=t('正在同步…','Syncing…')
+            status.dataset.kind='normal'
+      status.textContent=t('正在同步…','Syncing…')
           }
           if(payload==='granted'||payload==='running'){
             timer=setTimeout(()=>sendBatch('note-first-status:'+batch),750)
@@ -289,6 +292,7 @@ window.noteTarget = (() => {
           stop()
           close.textContent=t('关闭','Close')
           go.textContent=t('重新比较','Compare again')
+          status.dataset.kind=payload.startsWith('done|')?'normal':'error'
           status.textContent=payload.startsWith('done|')?t('已核验 ','Verified ')+payload.slice(5)+' / '+count:t('同步未完成，请重新比较。','Sync incomplete. Compare again.')
           if(enabling) info.textContent=t('已开启 Puter 笔记同步。','Puter note sync is on.')
           if(payload==='done|'+count){
@@ -309,6 +313,7 @@ window.noteTarget = (() => {
           if(job===stateId && revision!==undefined)return
           if(job!==stateId && (!binding || active!==candidate || root!==library)){
             stop()
+            status.dataset.kind='normal'
             status.textContent=t('同步目标已变化，请重新打开设置。','Target changed. Reopen Settings.')
             disableAction()
             return
@@ -330,6 +335,7 @@ window.noteTarget = (() => {
               else auto?.disable()
             }catch{
               stop()
+              status.dataset.kind='error'
               status.textContent=t('目标已切换，但自动同步未开启。请检查存储空间。','Target changed but automatic sync failed. Check local storage.')
               return
             }
@@ -349,7 +355,7 @@ window.noteTarget = (() => {
           id=crypto.randomUUID()
           disableAction()
           info.textContent=''
-          status.textContent=t('正在检查笔记访问权限…','Checking note access…')
+          status.textContent=t('正在检查连接…','Checking connection…')
           startPuter(id,false)
           return
         }
@@ -369,7 +375,8 @@ window.noteTarget = (() => {
           info.textContent=''
           stop()
           go.textContent=t('重试','Retry')
-          status.textContent=t('操作未完成。请检查授权、目录和同步状态，重新打开后再试。','Not completed. Check access and sync status, then reopen.')
+          status.dataset.kind='error'
+          status.textContent=t('操作未完成。请检查账号连接、目录和同步状态后重试。','Not completed. Check account connection, folder and sync status, then retry.')
           if(!revision){go.textContent=t('关闭','Close');go.onclick=()=>dialog.close()}
           return
         }
@@ -384,7 +391,8 @@ window.noteTarget = (() => {
           if(typeof name!=='string'||!Array.isArray(remote)||remote.length>10000) throw Error()
           if(accountName && accountName.trim().toLowerCase()!==name.trim().toLowerCase()){
             stop()
-            status.textContent=t('笔记与浏览器登录的 Puter 账号不同，请先切换账号。','Different Puter accounts. Switch accounts first.')
+            status.dataset.kind='normal'
+            status.textContent=t('当前 Puter 账号与笔记账号不同，请重新连接。','Different note account. Reconnect.')
             return
           }
           user=String(name).slice(0,100)
@@ -403,6 +411,7 @@ window.noteTarget = (() => {
         }
         } catch {
           stop()
+          status.dataset.kind='error'
           status.textContent=t('清单不完整，未切换。','Incomplete report. Target unchanged.')
           return
         }
@@ -417,6 +426,7 @@ window.noteTarget = (() => {
           for (const [path,a,b,unsafe] of group)
             lists[group.length>1 || unsafe ? 0 : !a ? 3 : !b ? 2 : a===b ? 4 : 1].push(path)
         }
+        status.dataset.kind='normal'
         status.textContent = rows.length ? t('预览完成 · 未写入','Preview complete · No writes') : t('未找到笔记','No notes found')
         if(user)status.prepend(user+' · ')
         const labels = zh ? ['需检查','同名异文','仅本地','仅云端','内容一致'] : ['Review','Conflicts','Local only','Cloud only','Identical']

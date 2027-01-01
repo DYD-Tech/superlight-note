@@ -186,6 +186,7 @@ function clear() {
   dispose = undefined;
   results.replaceChildren();
   status.textContent = '';
+  status.dataset.kind = 'normal';
 }
 button('#clear').textContent = t('清除', 'Clear');
 button('#clear').onclick = () => {
@@ -219,8 +220,8 @@ function busy(value: boolean) {
     el.disabled = value;
   if (manual) {
     connect.hidden = value || delivered;
-    if (value) status.textContent = t('正在检查笔记访问权限…','Checking note access…');
-    else if (!status.textContent) status.textContent = t('请授权极轻笔记访问已连接的 Puter 账号。','Authorize Superlight Note with your connected Puter account.');
+    if (value) status.textContent = t('正在检查连接…','Checking connection…');
+    else if (!status.textContent) status.textContent = t('请连接 Puter 账号后继续比较笔记。','Connect your Puter account to continue comparing notes.');
     return;
   }
   scan.hidden = !value && !owner;
@@ -240,7 +241,7 @@ function reset() {
   select.replaceChildren();
   $('#options').hidden = true;
   $('#account').textContent = 'Puter';
-  connect.textContent = manual ? t('授权', 'Authorize') : t('连接 Puter', 'Connect Puter');
+  connect.textContent = manual ? t('连接', 'Connect') : t('连接 Puter', 'Connect Puter');
 }
 async function run(authorize: boolean, gesture = false) {
   clear();
@@ -264,10 +265,10 @@ async function run(authorize: boolean, gesture = false) {
     if (!sdk.auth.isSignedIn()) {
       if (!authorize) throw Error('identity');
       if (!gesture) {
-        status.textContent = t('请授权极轻笔记访问已连接的 Puter 账号。','Authorize Superlight Note with your connected Puter account.');
+        status.textContent = t('请连接 Puter 账号后继续比较笔记。','Connect your Puter account to continue comparing notes.');
         return;
       }
-      if (manual) status.textContent = t('正在等待 Puter 授权…','Waiting for Puter authorization…');
+      if (manual) status.textContent = t('正在连接 Puter…','Connecting to Puter…');
       await sdk.auth.signIn();
       control.signal.throwIfAborted();
     }
@@ -291,8 +292,8 @@ async function run(authorize: boolean, gesture = false) {
         reselect = sdk.auth.isSignedIn();
         reset();
         abortWorker(true);
-        status.textContent=t('笔记与浏览器的 Puter 账号不同。请切换到浏览器已连接的账号。','Choose the same Puter account as the browser.');
-        connect.textContent=t('切换账号','Switch account');
+        status.textContent=t('当前 Puter 账号与原笔记账号不同。请重新连接原账号。','Reconnect the original note account.');
+        connect.textContent=t('重新连接','Reconnect');
         return;
       }
     }
@@ -415,11 +416,13 @@ async function run(authorize: boolean, gesture = false) {
     if (manual && expired) {
       reselect = true;
       reset();
-      status.textContent = t('笔记授权已过期，请重新授权。','Note access expired. Authorize again.');
+      status.textContent = t('Puter 连接已失效，请重新连接。','Puter connection expired. Reconnect.');
+      connect.textContent = t('重新连接','Reconnect');
       return;
     }
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
     if (manual && (!sdk || sdk.auth.isSignedIn())) connect.textContent = t('重试','Retry');
+    status.dataset.kind = code === 'auth_window_closed' ? 'normal' : 'error';
     status.textContent =
       code === 'incomplete'
         ? t(
@@ -441,12 +444,12 @@ async function run(authorize: boolean, gesture = false) {
                     : code === 'budget'
                       ? t('超过本次预览上限，未生成结果。', 'Preview limit exceeded. No report generated.')
                       : code === 'auth_window_closed'
-                        ? t('已取消登录', 'Sign-in cancelled')
+                        ? t('已取消连接', 'Connection cancelled')
                         : code === 'popup_blocked'
                           ? t('请允许弹出登录窗口后重试。', 'Allow the sign-in popup and try again.')
                           : t(
-                              '未能完整读取，请检查网络和授权后重试。',
-                              'Could not complete the scan. Check your connection and access, then retry.',
+                              '未能完整读取，请检查网络和账号连接后重试。',
+                              'Could not complete the scan. Check your network and account connection, then retry.',
                             );
   } finally {
     if (active === control) {
@@ -526,6 +529,7 @@ if(automatic){
     const [done,total]=await m.transfer(p,batch,ctrl.signal);
     status.textContent=t('已核验 ','Verified ')+done+' / '+total+t('，请返回笔记。','. Return to notes.');
   }).catch(()=>{
+    status.dataset.kind=ctrl.signal.aborted?'normal':'error';
     status.textContent=ctrl.signal.aborted?t('已取消','Cancelled'):t('同步未完成，请返回笔记重新比较。','Sync incomplete. Compare again from notes.');
     abort();
   }).finally(()=>{stop.remove();window.removeEventListener('pagehide',abort);active=undefined});

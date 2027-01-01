@@ -7,7 +7,7 @@ const window=new EventTarget(), document=new EventTarget(), storage=new Map(), s
 const navigator={onLine:true,locks:{request:async(_,opts,f)=>f({})}}
 let dialog, ticket, expire
 const opened=[]
-const node=()=>({focus(){document.activeElement=this},style:{},setAttribute(){},append(){},prepend(){},remove(){},removeAttribute(k){if(k==='open')this.open=false},showModal(){this.open=true},close(){this.open=false;this.onclose()},click(){if(!this.disabled)this.onclick()}})
+const node=()=>({focus(){document.activeElement=this},style:{},dataset:{},setAttribute(){},append(){},prepend(){},remove(){},removeAttribute(k){if(k==='open')this.open=false},showModal(){this.open=true},close(){this.open=false;this.onclose()},click(){if(!this.disabled)this.onclick()}})
 document.createElement=tag=>{
   const el=node()
   if(tag==='dialog'){

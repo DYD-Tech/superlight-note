@@ -125,11 +125,11 @@ dialog.note-dialog::backdrop { background: transparent; }
 .note-dialog input[aria-invalid="true"] { outline: 2px solid var(--note-panel-danger); outline-offset: -2px; }
 .note-dialog .status, .note-dialog-copy[role="status"] {
   margin: 6px 0 0;
-  color: var(--note-panel-danger);
+  color: var(--note-panel-sub);
   font-size: 14px;
   line-height: var(--card-copy-line);
 }
-.note-dialog .status:not([data-kind='error']) { color: var(--note-panel-sub); }
+.note-dialog :is(.status, .note-dialog-copy[role="status"])[data-kind="error"] { color: var(--note-panel-danger); }
 .note-dialog-body > :first-child:not(.note-dialog-title),
 .note-dialog-title:empty + .note-dialog-copy { margin-top: 0; color: var(--note-panel-ink); }
 .note-dialog-actions {

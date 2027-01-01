@@ -62,7 +62,7 @@ async function scenario(mode) {
     assert.ok(events[0][0].startsWith('note-digest:'+id+':'+owner+':'))
     assert.ok(calls.includes('who') && calls.includes('list') && !calls.includes('signIn'))
   } else {
-    const expected=mode==='offline'?/未能完整读取/:mode==='expired'?/授权已过期/:mode==='mismatch'?/账号不同/:/请授权/
+    const expected=mode==='offline'?/未能完整读取/:mode==='expired'?/连接已失效/:mode==='mismatch'?/账号不同/:/请连接/
     assert.equal(events[0][0],'note-consent-ready:'+id)
     assert.match(events[0][1],expected)
     assert.equal(events[0][2],false)

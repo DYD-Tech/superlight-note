@@ -13,6 +13,7 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
   const auto=comparing||scenario==='auto'
   const nodes={},calls=[],messages=[]
   const node=()=>({
+    dataset:{},
     showModal(){
       assert.equal(nodes['sync-heading']?.autofocus,true)
       assert.equal(nodes['sync-heading']?.tabIndex,-1)
@@ -34,7 +35,7 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
   if(scenario==='wrongChoice'){
     await until(()=>!nodes['#connect'].disabled)
     nodes['#connect'].onclick()
-    await until(()=>nodes['#connect'].textContent==='Switch account')
+    await until(()=>nodes['#connect'].textContent==='Reconnect')
     assert.deepEqual(calls,['in','out'])
     assert.equal(uuid,'')
     assert.deepEqual(messages,[])
@@ -75,7 +76,7 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
     }
     continue
   }
-  await until(()=>nodes['#connect'].textContent==='Switch account')
+  await until(()=>nodes['#connect'].textContent==='Reconnect')
   assert.deepEqual(calls,[])
   if(auto){assert.deepEqual(messages,['note-auto-abort:'+id]);continue}
   nodes['#connect'].onclick()

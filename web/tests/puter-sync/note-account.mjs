@@ -49,6 +49,8 @@ async function verify(mode){
   if(mode==='valid'||mode==='other-unbound'){assert.deepEqual(events,[success]);assert.deepEqual(calls,['identity']);return}
   assert.equal(events[0],'note-consent-ready:'+ticket)
   assert.equal(get('#connect').hidden,false)
+  assert.equal(get('#status').dataset.kind,['wrong-app','offline'].includes(mode)?'error':'normal')
+  if(mode==='missing')assert.equal(get('#connect').textContent,'Connect')
   if(mode==='wrong'){assert.match(get('#status').textContent,/original note account/);assert.deepEqual(calls,['identity'])}
   if(mode==='expired')assert.match(get('#status').textContent,/expired/)
   if(mode==='wrong-app'||mode==='offline')assert.match(get('#status').textContent,/Could not connect/)
