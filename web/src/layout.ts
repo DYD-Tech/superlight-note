@@ -30,6 +30,7 @@ export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: 
 
   function sync(): void {
     const isMobile = query.matches;
+    const previousFocus = document.activeElement;
     session.setBacklinksEnabled(!isMobile);
     const listOpen = isMobile && mobile.listOpen;
     const app = byId('app');
@@ -43,6 +44,22 @@ export function mountLayout(session: NotesSession, desktop: DesktopNav, mobile: 
     byId('sidebar').toggleAttribute('inert', isMobile || desktop.collapsed);
     byId<HTMLButtonElement>('sidebar-expand').hidden = isMobile || !desktop.collapsed;
     byId<HTMLButtonElement>('nav-back').hidden = !isMobile || listOpen || !session.snapshot().currentRel;
+
+    // Layout transitions can remove the element that initiated them. Transfer
+    // only that invalidated focus; don't steal a live editor or dialog focus.
+    const requestedEditorFocus = isMobile && !listOpen && mobile.takeEditorFocusRequest();
+    const currentFocus = document.activeElement;
+    const lostRequestedFocus = requestedEditorFocus && (!currentFocus || currentFocus === document.body ||
+      currentFocus.closest('[hidden], [inert]'));
+    if (lostRequestedFocus || previousFocus instanceof HTMLElement && previousFocus.isConnected && app.contains(previousFocus) &&
+        (previousFocus.closest('[hidden], [inert]') || !previousFocus.getClientRects().length)) {
+      const current = session.snapshot().currentRel;
+      const currentRow = current && listOpen
+        ? byId('list-body').querySelector<HTMLElement>('[data-rel="' + CSS.escape(current) + '"]') : null;
+      const candidates = listOpen ? [currentRow, byId('list-back'), byId('list-search-btn'), byId('list-create')] :
+        isMobile ? [byId('nav-back')] : [byId(desktop.collapsed ? 'sidebar-expand' : 'sidebar-collapse')];
+      candidates.find(el => el && !el.closest('[hidden], [inert]') && el.getClientRects().length)?.focus({preventScroll:true});
+    }
   }
 
   session.subscribe(() => {

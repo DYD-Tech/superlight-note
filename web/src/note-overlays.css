@@ -10,8 +10,8 @@
   --note-panel-danger: #c73032;
   --note-panel-field: #e1e6ec;
   --note-panel-field-hover: #b6c0cd;
-  --note-panel-edge: #00000021;
-  --note-panel-elevation: 0 14px 48px -9px #00000038,0 0 5px #00000017;
+  --note-panel-edge: #0000001e;
+  --note-panel-elevation: 0 6px 38px -7px #00000036,0 0 8px #00000022;
 }
 
 :root {
@@ -28,8 +28,8 @@
     --note-panel-danger: #ff8983;
     --note-panel-field: #464a52;
     --note-panel-field-hover: #727985;
-    --note-panel-edge: #ffffff2b;
-    --note-panel-elevation: 0 14px 48px -9px #00000066,0 0 5px #00000030;
+    --note-panel-edge: #ffffff28;
+    --note-panel-elevation: 0 6px 38px -7px #0000005c,0 0 8px #0000003b;
   }
 }
 :root[data-theme="dark"] {
@@ -42,8 +42,8 @@
   --note-panel-danger: #ff8983;
   --note-panel-field: #464a52;
   --note-panel-field-hover: #727985;
-  --note-panel-edge: #ffffff2b;
-  --note-panel-elevation: 0 14px 48px -9px #00000066,0 0 5px #00000030;
+  --note-panel-edge: #ffffff28;
+  --note-panel-elevation: 0 6px 38px -7px #0000005c,0 0 8px #0000003b;
 }
 
 .note-panel {
@@ -61,7 +61,7 @@
 }
 .note-panel :is(button, input) { font-family: inherit; }
 .note-panel button:focus-visible {
-  outline: 2px solid var(--note-panel-accent);
+  outline: 2px solid var(--note-panel-ink);
   outline-offset: -2px;
 }
 

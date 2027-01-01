@@ -34,7 +34,7 @@
 | 表格表头底色 | `var(--bg-color-0)` = `rgba(135,131,120,.15)` | 改用同值的 `--chip`，删掉自创的 `--field` | R:18、R:3023-3029 ／ B:`.cm-md-table-head`、S:26 |
 | 表格边框 | rnx 用 `var(--fg-color-5)` = `rgba(55,53,47,.024)`；N 的边框 token `--c-borPri` 是 `#e6e5e3`（深色 `#383836`） | 走 `--line`，2026-12-07 起值即 N 的 `--c-borPri`。仍属有意偏离 rnx：0.024 的线在 1px 上等于看不见。旧值 `rgba(55,53,47,.09)` 与今日 `#e6e5e3` 在白底上几乎同色，所以旧观感碰巧接近，但出处已换成 N | R:12、R:3014-3018 ／ N ／ B:`.cm-md-table-*` |
 | 编辑区选中色 | rnx `.notion *::selection{background:var(--select-color-1)}` = `rgba(45,170,219,.3)`；今日 Notion 从 `www.notion.so` 的 main CSS 取到 `::selection{background:#2383e224}` | 外壳 `::selection` 与编辑器 `.cm-selectionBackground` 统一走 `--select`；2026-12-07 起值 `rgba(35,131,226,.14)`＝`#2383e224`（旧的青 `.3` 已不在今日 token 里） | R:23、R:160-161 ／ N ／ S:123-125、S:603-607 |
-| 按钮 focus | `outline:2px solid var(--fg-color)`、`outline-offset:2px` | 照搬（`button`/`summary` 的 `:focus-visible`） | R:1263-1264 ／ S:133-138 |
+| 按钮 focus | `outline:2px solid var(--fg-color)`、`outline-offset:2px` | 照搬正文色（`button`/`summary` 的 `:focus-visible`，键盘聚焦可见；普通点击不画焦点框）。Card 的按钮也用主题正文色，蓝框只用于输入与选值字段，主操作文字与真实选中标志不变 | R:1263-1264 ／ S:133-138 |
 | 按钮过渡与禁用 | `min-height:32px`、`transition:background-color .15s ease`、`:disabled{opacity:.4; cursor:not-allowed}` | `.primary` 32px＋`.15s` 过渡＋`:active` 加深一档＋`:disabled .4`；`.ghost`/`.foot-btn` 同套过渡 | R:1244-1270 ／ S:827-853、S:855-877 |
 | 页脚按钮禁用 | rnx `.4`＋`not-allowed`；参考仓的禁用是 `.6` | `.foot-btn:disabled{opacity:.4; cursor:not-allowed}`。两份冲突取 rnx。这个按钮运行中真会被禁用（用量查询期间，`web/src/main.ts:412`），之前没有任何禁用态反馈 | R:1267-1269（对 I:549）／ S:382-388 |
 | 顶栏标题与保存状态之间距 | `.topbar{gap:12px; padding:0 12px 0 16px}` | `.doc-head` 的 `gap` 由 8px 改成 12px，左右内缩本来就和参考仓一致 | I:361-370 ／ S:433-441 |
@@ -55,7 +55,7 @@
 | 过渡动效 | 行 hover `background 120ms ease-in`（R:806-808）、链接 `100ms ease-in`（R:779-781）、按钮 `background-color .15s ease`（R:1251） | 已补（S:273、S:754-756、S:839、S:864-866、S:374）；另加 `@media (prefers-reduced-motion: reduce)` 一键关掉全部过渡（S:151-159）。树箭头 `transform .15s`（I:273-276）、下拉 `slideDownAndFade 400ms`（R:3263-3268）、窄屏侧栏 `transform .2s`（I:594-608）三处依附的件站上没有，见表四 |
 | 顶部进度条 | `height:2px`、`linear-gradient(90deg,transparent,var(--accent),transparent)`（I:581-586） | 已补（S:497-507）：保存中亮、落定收。I 用 `position:sticky`，本站的滚动容器是 CodeMirror 的 `.cm-scroller`，绝对定位在正文顶端才等效，写法不同、观感相同 |
 | 离屏跳渲染 | `.tree-row{content-visibility:auto; contain-intrinsic-size:auto 30px}`（I:905-908） | 已补在 `.tree-row` |
-| 笔记窗口 | 项目采用浏览器 Card V5 | note-overlays.css 统一桌面和手机浮窗的中性描边及双层投影。手机居中菜单和对话框只用描边与原遮罩。公开首页是独立入口，语言菜单采用同样参数，在强制颜色模式下保留系统色边框。编辑器图片按钮沿用控件阴影。 |
+| 笔记窗口 | 项目采用浏览器 Card V6 | note-overlays.css 统一桌面和手机浮窗的中性描边及双层投影。手机居中菜单和对话框只用描边与原遮罩。公开首页是独立入口，语言菜单采用同样参数，在强制颜色模式下保留系统色边框。编辑器图片按钮沿用控件阴影。 |
 | 弹层阴影 | 搜索面板 `0 0 0 1px rgba(15,15,15,.05), 0 5px 10px rgba(15,15,15,.1), 0 15px 40px rgba(15,15,15,.2)`（R:2820-2824）、浮层 `0 8px 24px rgba(0,0,0,.12)`（I:762 里 `var(--shadow, …)` 的兜底值）、卡片 `0 1px 3px rgba(15,15,15,.08)`（I:21） | 已补成 `--pop-shadow`/`--float-shadow`/`--card-shadow` 三枚 token（S:45-48）；深色档两份权威都没给单独值，`--pop-shadow` 深浅同值，另两枚跟 I:52 的深色写法 |
 | 树行 hover 才出现的行内按钮 | 22x22，默认 `display:none`，行 hover 与 `:focus-visible` 时 `display:grid`（I:315-327） | **未做**：要的是重命名/删除入口，属功能 |
 | tooltip | `background:#222; color:#fff; padding:6px 8px; border-radius:6px; font-size:14px`（R:1006-1023） | **未做**：rnx 那枚挂在「复制代码」按钮上，站上没有该按钮；现在用原生 `title` |

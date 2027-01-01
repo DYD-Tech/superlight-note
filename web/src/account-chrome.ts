@@ -66,6 +66,7 @@ export function mountWebFooters(
         openAccountMenu(button, session, account.puter);
       }
     });
+    wireMenuTrigger(button);
     wireLang(footer.querySelector<HTMLButtonElement>('.lang-trigger')!);
     applyStaticI18n(footer);
     host.append(footer);
@@ -123,7 +124,20 @@ async function readAccountName(puter: Puter): Promise<string> {
   }
 }
 
+function wireMenuTrigger(button: HTMLButtonElement): void {
+  button.addEventListener('keydown', (event) => {
+    if (button.getAttribute('aria-haspopup') !== 'menu' || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (openAnchor !== button) button.click();
+    if (openMenu) {
+      const items = menuItems(openMenu);
+      focusMenuItem(openMenu, event.key === 'ArrowUp' ? items.at(-1) : items[0]);
+    }
+  });
+}
+
 function wireLang(button: HTMLButtonElement): void {
+  wireMenuTrigger(button);
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     if (openAnchor === button) {
@@ -166,6 +180,7 @@ function openAccountMenu(anchor: HTMLButtonElement, session: NotesSession, puter
 function showDiagnostics(menu: HTMLElement, anchor: HTMLButtonElement, puter: Puter): void {
   const items = [...menu.querySelectorAll('[data-kind]')];
   const diagBtn = items.find((el) => (el as HTMLElement).dataset.kind === 'diagnostics');
+  const wasFocused = document.activeElement === diagBtn;
   diagBtn?.remove();
 
   const line = document.createElement('hr');
@@ -184,11 +199,16 @@ function showDiagnostics(menu: HTMLElement, anchor: HTMLButtonElement, puter: Pu
     void runUsage(puter, usage, result);
   });
 
+  usage.tabIndex = -1;
   menu.append(line, note, usage, result);
+  if (wasFocused) focusMenuItem(menu, usage);
   placeMenu(menu, anchor, 'left');
 }
 
 async function runUsage(puter: Puter, button: HTMLButtonElement, result: HTMLElement): Promise<void> {
+  if (document.activeElement === button && openMenu) {
+    focusMenuItem(openMenu, menuItems(openMenu).find((item) => item !== button));
+  }
   button.disabled = true;
   result.hidden = false;
   result.textContent = t('usageQuerying');
@@ -237,6 +257,15 @@ function menuItem(label: string, action: () => void, kind?: string): HTMLButtonE
   return button;
 }
 
+function menuItems(menu: HTMLElement): HTMLButtonElement[] {
+  return [...menu.querySelectorAll<HTMLButtonElement>('button:not([disabled])')];
+}
+
+function focusMenuItem(menu: HTMLElement, item?: HTMLButtonElement): void {
+  for (const button of menu.querySelectorAll('button')) button.tabIndex = -1;
+  item?.focus();
+}
+
 function showMenu(menu: HTMLElement, anchor: HTMLButtonElement, align: 'left' | 'right'): void {
   document.body.append(menu);
   placeMenu(menu, anchor, align);
@@ -247,23 +276,30 @@ function showMenu(menu: HTMLElement, anchor: HTMLButtonElement, align: 'left' | 
   const onDocDown = (event: MouseEvent) => {
     const target = event.target as Node;
     if (menu.contains(target) || anchor.contains(target)) return;
-    closeMenus();
+    closeMenus(false);
   };
   const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || (!menu.contains(document.activeElement) && document.activeElement !== anchor)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       closeMenus();
       anchor.focus();
       return;
     }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
-      const items = [...menu.querySelectorAll<HTMLButtonElement>('button:not([disabled])')];
+      const items = menuItems(menu);
       const index = items.indexOf(document.activeElement as HTMLButtonElement);
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      items[(index + step + items.length) % items.length]?.focus();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+        : index < 0 ? (event.key === 'ArrowDown' ? 0 : items.length - 1)
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      focusMenuItem(menu, items[next]);
     }
-    if (event.key === 'Tab') closeMenus();
+    if (event.key === 'Tab') {
+      closeMenus();
+      anchor.focus();
+    }
   };
   document.addEventListener('mousedown', onDocDown, true);
   document.addEventListener('keydown', onKey);
@@ -271,7 +307,7 @@ function showMenu(menu: HTMLElement, anchor: HTMLButtonElement, align: 'left' | 
     document.removeEventListener('mousedown', onDocDown, true);
     document.removeEventListener('keydown', onKey);
   };
-  menu.querySelector<HTMLButtonElement>('button')?.focus();
+  focusMenuItem(menu, menuItems(menu)[0]);
 }
 
 function placeMenu(menu: HTMLElement, anchor: HTMLElement, align: 'left' | 'right'): void {
@@ -287,7 +323,8 @@ function placeMenu(menu: HTMLElement, anchor: HTMLElement, align: 'left' | 'righ
   menu.style.top = `${Math.max(4, top)}px`;
 }
 
-function closeMenus(): void {
+function closeMenus(restoreFocus = true): void {
+  if (restoreFocus && openMenu?.contains(document.activeElement)) openAnchor?.focus();
   if (menuCleanup) {
     menuCleanup();
     menuCleanup = null;

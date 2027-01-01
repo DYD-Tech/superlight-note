@@ -1,3 +1,4 @@
+import { containDialogTab } from './dialog-focus';
 import { claimRestore, clean, cleanupPlan, historyList, snapshot } from './note-sync/local-history';
 import { LocalVault, tr } from './local-vault';
 import { entryName } from './note-name';
@@ -5,6 +6,8 @@ import { entryName } from './note-name';
 export async function showHistory(download:(name:string,data:Blob)=>void, refresh:()=>Promise<void>,selected?:number) {
   const rows=await historyList(), plan=cleanupPlan(rows), dialog=document.createElement('dialog');
   const title=document.createElement('h2'), msg=document.createElement('p'), list=document.createElement('select');
+  title.id='local-history-title'; dialog.setAttribute('aria-labelledby',title.id);
+  containDialogTab(dialog);
   title.textContent=tr('本机历史与恢复','Local history and recovery');
   const labels={previous:tr('修改前','Before edit'),rename:tr('改名前','Before rename'),delete:tr('删除前','Before delete'),conflict:tr('冲突稿','Conflict draft')};
   rows.forEach(r=>list.add(new Option(new Date(r.time).toLocaleString()+' · '+r.path+' · '+labels[r.kind]+(r.next?' → '+r.next:''),String(r.id))));
@@ -15,7 +18,7 @@ export async function showHistory(download:(name:string,data:Blob)=>void, refres
   dialog.append(title,info,list,msg);let busy=false;
   function action(label:string, work:()=>Promise<void>,disabled=false){
     const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;
-    b.onclick=async()=>{if(busy)return;busy=true;b.disabled=true;try{await work()}catch{msg.textContent=tr('操作未确认。可重新打开历史核对，或导出快照。','Not confirmed. Reopen history to review, or export the snapshot.')}finally{busy=false;b.disabled=disabled}};
+    b.onclick=async()=>{if(busy)return;busy=true;if(document.activeElement===b&&b!==close)close.focus();b.disabled=true;try{await work()}catch{msg.textContent=tr('操作未确认。可重新打开历史核对，或导出快照。','Not confirmed. Reopen history to review, or export the snapshot.')}finally{busy=false;b.disabled=disabled}};
     dialog.append(b);return b;
   }
   action(tr('导出快照','Export snapshot'),async()=>{
@@ -35,6 +38,6 @@ export async function showHistory(download:(name:string,data:Blob)=>void, refres
     await clean(plan);dialog.close();await showHistory(download,refresh);
   },!plan.candidates.length);
   cleanup.title=String(plan.candidates.length);
-  action(tr('关闭','Close'),async()=>dialog.close());
+  const close=action(tr('关闭','Close'),async()=>dialog.close());close.autofocus=true;
   dialog.onclose=()=>dialog.remove(); document.body.append(dialog);dialog.showModal();
 }

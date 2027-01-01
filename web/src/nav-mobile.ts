@@ -1,5 +1,6 @@
 import { bindLongPress, bindMenuHover } from './note-long-press';
 import { byId } from './dom';
+import { containOverlayTab } from './dialog-focus';
 import { t } from './i18n';
 import { compareNoteNames } from './note-sort';
 import { displayName, entryName, parentPath } from './note-name';
@@ -30,6 +31,7 @@ export interface MobileNav {
   listOpen: boolean;
   showList(): void;
   hideList(): void;
+  takeEditorFocusRequest(): boolean;
   exitOverlay(): boolean;
   onSurface(fn: () => void): void;
 }
@@ -49,11 +51,13 @@ export function mountMobileNav(
   let selecting = false;
   const selected = new Set<string>();
   let listOpen = true;
+  let editorFocusRequested = false;
   let sheetCleanup: (() => void) | null = null;
   const surface = new Set<() => void>();
   const live = byId('sync-live');
   const search = byId<HTMLInputElement>('list-search');
   const sheet = byId('list-sheet');
+  containOverlayTab(sheet, () => !sheet.hidden);
   const sheetMark = byId('list-sheet-mark');
   const sheetTitle = byId('list-sheet-title');
   const sheetActions = byId('list-sheet-actions');
@@ -71,6 +75,11 @@ export function mountMobileNav(
       listOpen = false;
       closeSheet();
       for (const fn of surface) fn();
+    },
+    takeEditorFocusRequest() {
+      const requested = editorFocusRequested;
+      editorFocusRequested = false;
+      return requested;
     },
     exitOverlay() {
       if (sheet.hidden === false) {
@@ -241,6 +250,19 @@ export function mountMobileNav(
   }
 
   function render(): void {
+    const active = document.activeElement;
+    const rel = active instanceof HTMLElement && active.matches(":focus-visible") && byId('list-body').contains(active)
+      ? active.dataset.rel : null;
+    renderContent();
+    if (rel != null && listOpen && !editorFocusRequested && document.activeElement === document.body) {
+      const rows = [...byId('list-body').querySelectorAll<HTMLElement>('button[data-rel]')];
+      const target = rows.find(el => el.dataset.rel === rel) ?? rows[0] ??
+        (!byId('list-back').hidden ? byId('list-back') : byId('list-search-btn'));
+      if (!target.closest('[hidden], [inert]') && target.getClientRects().length) target.focus();
+    }
+  }
+
+  function renderContent(): void {
     if (libraryId !== session.localLibraryId || (wasPreview && !session.previewing)) {
       libraryId = session.localLibraryId;
       selected.clear();
@@ -321,6 +343,7 @@ export function mountMobileNav(
   function folderRow(folder: VaultItem, items: VaultItem[], divide: boolean): HTMLButtonElement {
     const button = rowButton();
     button.classList.add('folder');
+    button.dataset.rel = folder.rel;
     if (divide) button.classList.add('divide');
     if (selecting) {
       button.setAttribute('aria-pressed', selected.has(folder.rel) ? 'true' : 'false');
@@ -337,7 +360,13 @@ export function mountMobileNav(
       render();
     });
     bindLongPress(button, () => showItemSheet(folder));
+    bindContextKey(button, folder);
     return button;
+  }
+
+  function requestOpen(rel: string): void {
+    editorFocusRequested = document.activeElement?.matches(":focus-visible") ?? false;
+    void session.open(rel);
   }
 
   function noteRow(file: VaultItem, divide: boolean): HTMLButtonElement {
@@ -354,9 +383,10 @@ export function mountMobileNav(
     }
     button.append(mark(NOTE_ICON, 'note'), copy(displayName(file.name)));
     button.addEventListener('click', () => {
-      void session.open(file.rel);
+      requestOpen(file.rel);
     });
     bindLongPress(button, () => showItemSheet(file));
+    bindContextKey(button, file);
     return button;
   }
 
@@ -397,12 +427,21 @@ export function mountMobileNav(
     return span;
   }
 
+  function bindContextKey(button: HTMLButtonElement, item: VaultItem): void {
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault();
+        showItemSheet(item);
+      }
+    });
+  }
+
   function closeSheet(): void {
+    sheet.hidden = true;
     if (sheetCleanup) {
       sheetCleanup();
       sheetCleanup = null;
     }
-    sheet.hidden = true;
     sheetActions.replaceChildren();
   }
 
@@ -436,17 +475,33 @@ export function mountMobileNav(
   }
 
   function revealSheet(restore?: () => void): void {
+    const trigger = document.activeElement;
+    const changed: HTMLElement[] = [];
+    // The touch sheet is a custom modal. Inert everything outside its ancestor path.
+    for (let node: HTMLElement | null = sheet; node?.parentElement; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && sibling instanceof HTMLElement && !sibling.inert) {
+          sibling.inert = true;
+          changed.push(sibling);
+        }
+      }
+      if (node.parentElement === document.body) break;
+    }
     sheet.hidden = false;
+    (sheet.querySelector<HTMLElement>('.picker-cancel') ?? sheetTitle).focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         closeSheet();
       }
     };
     document.addEventListener('keydown', onKey);
     sheetCleanup = () => {
       document.removeEventListener('keydown', onKey);
+      for (const element of changed) element.inert = false;
       restore?.();
+      if (trigger instanceof HTMLElement && trigger.isConnected && !trigger.closest('[hidden], [inert]')) trigger.focus();
     };
   }
 
@@ -534,7 +589,7 @@ export function mountMobileNav(
       {
         label: t('open'),
         icon: OPEN_ICON,
-        action: () => void session.open(item.rel),
+        action: () => requestOpen(item.rel),
       },
       {
         label: t('rename'),

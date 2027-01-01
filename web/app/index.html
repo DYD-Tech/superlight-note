@@ -210,11 +210,11 @@
           </svg>
         </button>
         <div id="list-sheet" class="list-sheet" hidden>
-          <button type="button" class="list-sheet-mask note-panel-mask" aria-label="关闭" data-i18n-aria="close"></button>
+          <button type="button" class="list-sheet-mask note-panel-mask" tabindex="-1" aria-label="关闭" data-i18n-aria="close"></button>
           <div class="list-sheet-card note-panel note-menu note-menu-touch" role="dialog" aria-modal="true" aria-labelledby="list-sheet-title">
             <div class="list-sheet-head note-menu-title">
               <span id="list-sheet-mark" class="list-sheet-mark note" aria-hidden="true"></span>
-              <div id="list-sheet-title" class="list-sheet-title"></div>
+              <div id="list-sheet-title" class="list-sheet-title" tabindex="-1"></div>
             </div>
             <div id="list-sheet-actions" class="list-sheet-actions note-menu-actions"></div>
           </div>
@@ -346,7 +346,7 @@
         <p id="ask-text" class="note-dialog-copy"></p>
       </div>
       <div class="note-dialog-actions">
-        <button id="ask-cancel" class="ghost" type="button" data-i18n="cancel">取消</button>
+        <button id="ask-cancel" autofocus class="ghost" type="button" data-i18n="cancel">取消</button>
         <button id="ask-ok" class="primary" type="button"></button>
       </div>
     </dialog>

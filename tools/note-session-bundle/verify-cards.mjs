@@ -35,6 +35,11 @@ async function check() {
   const mobile = innerWidth < 800;
   const standard = mobile ? 270 : 380;
   const expect = (pass, message) => { if (!pass) throw Error(message); };
+  const key = (name, shiftKey = false) => {
+    const event = new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
   function card(selector, width) {
     const p = q(selector), s = getComputedStyle(p);
     expect(p.offsetWidth && s.borderRadius === '16px' && s.boxShadow !== 'none', selector);
@@ -73,11 +78,31 @@ async function check() {
   q('#ask-cancel').click();
   const auth = fixture.mountWebAuth(async () => {});
   const footer = fixture.mountWebFooters([q('#foot')], session, auth.show, document.body);
-  q('.who').click();
+  const trigger = q('.who');
+  trigger.focus();
+  trigger.click();
   card('#sign-in-dialog', standard);
+  expect(document.activeElement === q('#sign-in-cancel'), 'login initial safe focus');
+  expect(key('Tab', true) && document.activeElement === q('#sign-in-cancel'), 'login busy focus loop');
+  await Promise.resolve();
+  await Promise.resolve();
+  q('#sign-in-confirm').focus();
+  expect(key('Tab') && document.activeElement === q('#sign-in-cancel'), 'login forward focus loop');
+  q('#sign-in-cancel').focus();
+  expect(key('Tab', true) && document.activeElement === q('#sign-in-confirm'), 'login backward focus loop');
   q('#sign-in-dialog').close();
+  expect(document.activeElement === trigger, 'login trigger restored');
   footer.showAccount({}, true);
   for (const btn of ['.who', '.lang-trigger']) {
+    q(btn).focus();
+    expect(key('ArrowDown'), 'keyboard open ' + btn);
+    card('.tree-menu', 242);
+    const items = [...q('.tree-menu').querySelectorAll('button')];
+    expect(document.activeElement === items[0], 'menu first focus');
+    expect(items.every(item => item.tabIndex === -1), 'menu composite tab order');
+    expect(key('End') && document.activeElement === items.at(-1), 'menu End');
+    expect(key('Home') && document.activeElement === items[0], 'menu Home');
+    expect(key('Escape') && !q('.tree-menu') && document.activeElement === q(btn), 'menu Escape restores anchor');
     q(btn).click();
     card('.tree-menu', 242);
     expect(getComputedStyle(q('.tree-menu')).paddingLeft === '6px', 'menu inset');
@@ -86,6 +111,10 @@ async function check() {
     expect(!q('.tree-menu'), 'toggle ' + btn);
   }
   fixture.createFmtBar(q('#bar'), () => {}, {}).setEnabled(true);
+  const row = [...q('#bar').querySelectorAll('.fmt-row button, .fmt-more')].filter(b => !b.hidden && !b.disabled);
+  expect(row.filter(b => b.tabIndex === 0).length === 1, 'toolbar single tab stop');
+  row[0].focus();
+  expect(key('ArrowRight') && document.activeElement === row[1], 'toolbar keyboard navigation');
   if (mobile) {
     expect(!q('.fmt-more').hidden, 'format overflow trigger');
     q('.fmt-more').click();

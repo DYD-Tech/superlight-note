@@ -1,4 +1,5 @@
 import { byId } from './dom';
+import { containDialogTab } from './dialog-focus';
 import { t } from './i18n';
 import type { NotesSession } from './notes-session';
 
@@ -27,6 +28,7 @@ export function mountDialogs(session: NotesSession): Dialogs {
 
   for (const id of ['leave-editor-dialog', 'ask-dialog', 'new-folder-dialog', 'rename-dialog']) {
     const dialog = byId<HTMLDialogElement>(id);
+    containDialogTab(dialog);
     let pressedOutside = false;
     const isBackdrop = (event: MouseEvent) => {
       const rect = dialog.getBoundingClientRect();
@@ -66,6 +68,9 @@ export function mountDialogs(session: NotesSession): Dialogs {
   });
   leaveSave.addEventListener('click', async () => {
     const action = afterLeave;
+    if (document.activeElement === leaveSave || document.activeElement === leaveDiscard) {
+      byId<HTMLButtonElement>('leave-editor-cancel').focus();
+    }
     leaveSave.disabled = leaveDiscard.disabled = true;
     const saved = await session.saveNow();
     leaveSave.disabled = leaveDiscard.disabled = false;

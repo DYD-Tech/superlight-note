@@ -47,6 +47,8 @@ export function mountDesktopNav(
   let lastEnsuredRel: string | null = null;
   let menuEl: HTMLDivElement | null = null;
   let menuRow: HTMLElement | null = null;
+  let menuAnchor: HTMLElement | null = null;
+  let menuReturnFocus: HTMLElement | null = null;
   let menuCleanup: (() => void) | null = null;
   const live = byId('sync-live');
   const search = byId<HTMLInputElement>('tree-search');
@@ -171,6 +173,21 @@ export function mountDesktopNav(
   }
 
   function renderTree(): void {
+    closeMenu();
+    const active = document.activeElement;
+    const row = active instanceof HTMLElement && active.matches(":focus-visible") ? active.closest('.tree-row') : null;
+    const rel = row?.querySelector<HTMLElement>('.tree-page')?.dataset.rel;
+    const action = active?.matches('.tree-more') ? '.tree-more' : active?.matches('.tree-chevron') ? 'button.tree-chevron' : '.tree-page';
+    renderTreeContent();
+    if (rel != null && document.activeElement === document.body) {
+      const pages = [...byId('tree').querySelectorAll<HTMLElement>('.tree-page')];
+      const match = pages.find(el=>el.dataset.rel === rel);
+      const target = match?.closest('.tree-row')?.querySelector<HTMLElement>(action) ?? match ?? pages[0] ?? search;
+      if (!target.closest('[hidden], [inert]') && target.getClientRects().length) target.focus();
+    }
+  }
+
+  function renderTreeContent(): void {
     if (libraryId !== session.localLibraryId || (wasPreview && !session.previewing)) {
       libraryId = session.localLibraryId;
       selected.clear();
@@ -183,7 +200,6 @@ export function mountDesktopNav(
       searchQuery = '';
     }
     wasPreview = session.previewing;
-    closeMenu();
     const tree = byId('tree');
     tree.replaceChildren();
     const { items, currentRel, syncState, syncText } = session.snapshot();
@@ -299,16 +315,22 @@ export function mountDesktopNav(
       openMenu(more, node);
     });
 
+    more.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      openMenu(more, node);
+      if (event.key === 'ArrowUp') menuEl?.querySelector<HTMLButtonElement>('button:last-child')?.focus();
+    });
     row.append(page, more);
     row.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      openMenu(more, node, { x: event.clientX, y: event.clientY });
+      openMenu(more, node, { x: event.clientX, y: event.clientY }, page);
     });
     row.addEventListener('keydown', (event) => {
       if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
         event.preventDefault();
-        openMenu(more, node);
+        openMenu(more, node, undefined, document.activeElement === more ? more : page);
       }
     });
     return row;
@@ -332,7 +354,11 @@ export function mountDesktopNav(
     persistExpanded();
   }
 
-  function closeMenu(): void {
+  function closeMenu(restoreFocus = true): void {
+    if (restoreFocus && menuEl?.contains(document.activeElement) && menuReturnFocus?.isConnected) menuReturnFocus.focus();
+    menuReturnFocus = null;
+    menuAnchor?.setAttribute('aria-expanded', 'false');
+    menuAnchor = null;
     if (menuCleanup) {
       menuCleanup();
       menuCleanup = null;
@@ -343,7 +369,7 @@ export function mountDesktopNav(
     menuRow = null;
   }
 
-  function openMenu(anchor: HTMLElement, node: TreeNode, point?: { x: number; y: number }): void {
+  function openMenu(anchor: HTMLElement, node: TreeNode, point?: { x: number; y: number }, returnFocus = anchor): void {
     closeMenu();
     const menu = document.createElement('div');
     menu.className = 'tree-menu note-panel note-menu note-menu-anchor note-menu-actions';
@@ -353,6 +379,7 @@ export function mountDesktopNav(
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('role', 'menuitem');
+      button.tabIndex = -1;
       button.textContent = label;
       if (danger) button.classList.add('danger');
       button.addEventListener('click', () => {
@@ -402,27 +429,33 @@ export function mountDesktopNav(
     menu.style.top = `${top}px`;
 
     menuEl = menu;
+    menuAnchor = anchor;
+    menuReturnFocus = returnFocus;
+    anchor.setAttribute('aria-expanded', 'true');
     menuRow = anchor.closest('.tree-row');
     menuRow?.classList.add('menu-open');
 
     const onDocDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (menu.contains(target) || anchor.contains(target)) return;
-      closeMenu();
+      closeMenu(false);
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (!menu.contains(document.activeElement) && document.activeElement !== anchor)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         closeMenu();
-        anchor.focus();
         return;
       }
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
         event.preventDefault();
-        const items = [...menu.querySelectorAll('button')];
+        const items = [...menu.querySelectorAll<HTMLButtonElement>('button:not([disabled])')];
         const index = items.indexOf(document.activeElement as HTMLButtonElement);
-        const step = event.key === 'ArrowDown' ? 1 : -1;
-        items[(index + step + items.length) % items.length]?.focus();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+          : index < 0 ? (event.key === 'ArrowDown' ? 0 : items.length - 1)
+          : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[next]?.focus();
         return;
       }
       if (event.key === 'Tab') closeMenu();
@@ -623,6 +656,7 @@ function moreButton(): HTMLButtonElement {
   button.title = t('more');
   button.setAttribute('aria-label', t('more'));
   button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('viewBox', '0 0 16 16');
   icon.setAttribute('width', '16');

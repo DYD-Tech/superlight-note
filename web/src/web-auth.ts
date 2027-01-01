@@ -1,4 +1,5 @@
 import signInHtml from './web-sign-in.html?raw';
+import { containDialogTab } from './dialog-focus';
 import { applyStaticI18n, onLocaleChange, t, type I18nKey } from './i18n';
 import { loadPuter, type Puter } from './puter';
 
@@ -14,6 +15,8 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
   const dialog = template.content.querySelector('dialog')!;
   const confirm = dialog.querySelector<HTMLButtonElement>('#sign-in-confirm')!;
   const status = dialog.querySelector<HTMLElement>('#sign-in-status')!;
+  const cancel = dialog.querySelector<HTMLButtonElement>('#sign-in-cancel')!;
+  containDialogTab(dialog);
   applyStaticI18n(dialog);
   document.body.append(dialog);
   let puter: Puter | null = null;
@@ -26,6 +29,8 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
       || message === 'signInFailed' || message === 'openLibraryFailed';
     if (failed) label = 'retry';
     confirm.textContent = t(label);
+    // Do not strand keyboard focus on a control that is becoming disabled.
+    if (busy && document.activeElement === confirm) cancel.focus();
     confirm.disabled = busy;
     status.textContent = message ? t(message) : '';
     status.dataset.kind = failed ? 'error' : '';

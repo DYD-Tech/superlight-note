@@ -8,15 +8,15 @@
   --accent: #245fe1;
   --paper: #f7f6f3;
   --surface: #fff;
-  /* This public entry does not load the editor stylesheet. Match its Card V5. */
-  --language-menu-shadow: 0 0 0 1px #00000021, 0 14px 48px -9px #00000038, 0 0 5px #00000017;
+  /* This public entry does not load the editor stylesheet. Match its Card V6. */
+  --language-menu-shadow: 0 0 0 1px #0000001e, 0 6px 38px -7px #00000036, 0 0 8px #00000022;
   --promise-paper: #f3f5fb;
   --promise-border: #e5eaf5;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: inherit; text-decoration: none; }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+a:focus-visible { outline: 2px solid CanvasText; outline-offset: 4px; }
 .wrap { width: min(69rem, calc(100% - 2 * clamp(1.25rem, 4vw, 3rem))); margin-inline: auto; }
 .topbar {
   display: flex;
@@ -49,7 +49,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .language-picker summary::-webkit-details-marker { display: none; }
 .language-picker summary svg { width: 1.25rem; height: 1.25rem; }
 .language-picker summary:hover, .language-picker[open] summary { color: var(--accent); border-color: var(--accent); }
-.language-picker summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.language-picker summary:focus-visible { outline: 2px solid CanvasText; outline-offset: 4px; }
 .language-options {
   position: absolute;
   z-index: 2;
@@ -161,7 +161,7 @@ html[lang="en"] h1 { font-size: clamp(2.75rem, 7vw, 5.7rem); }
   .promise-reasons > div + div { padding-top: 1rem; border-inline-start: 0; border-top: 1px solid var(--promise-border); }
 }
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; background: #1e1e1d; color: #f0efec; --muted: #c1beb7; --rule: #3d3c38; --accent: #789fff; --paper: #282725; --surface: #232321; --language-menu-shadow: 0 0 0 1px #ffffff2b, 0 14px 48px -9px #00000066, 0 0 5px #00000030; --promise-paper: #222632; --promise-border: #383e4e; }
+  :root { color-scheme: dark; background: #1e1e1d; color: #f0efec; --muted: #c1beb7; --rule: #3d3c38; --accent: #789fff; --paper: #282725; --surface: #232321; --language-menu-shadow: 0 0 0 1px #ffffff28, 0 6px 38px -7px #0000005c, 0 0 8px #0000003b; --promise-paper: #222632; --promise-border: #383e4e; }
   .primary { color: #111928; }
   .primary:hover { background: #a6beff; }
 }

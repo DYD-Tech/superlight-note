@@ -95,6 +95,8 @@ export interface FmtBarHandle {
 
 export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, actions: FmtBarActions): FmtBarHandle {
   const narrow = window.matchMedia('(max-width: 800px)');
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', t('format'));
   const row = document.createElement('div');
   row.className = 'fmt-row';
   const menu = document.createElement('div');
@@ -168,6 +170,36 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
   bar.addEventListener('mousedown', keepEditorForFmt);
 
   let open = false;
+  function availableRow(): HTMLButtonElement[] {
+    return [...rowButtons, more].filter(btn => !btn.hidden && !btn.disabled);
+  }
+  function availableMenu(): HTMLButtonElement[] {
+    return open ? menuButtons.filter(btn => !btn.hidden && !btn.disabled) : [];
+  }
+  function syncTabStop(): void {
+    const row = availableRow();
+    const focused = document.activeElement as HTMLButtonElement;
+    const stop = row.includes(focused) ? focused : row.find(btn => btn.tabIndex === 0) ?? row[0];
+    for (const btn of [...rowButtons, ...menuButtons, more]) btn.tabIndex = btn === stop ? 0 : -1;
+  }
+  bar.addEventListener('focusin', syncTabStop);
+  bar.addEventListener('keydown', (event) => {
+    const target = event.target as HTMLButtonElement;
+    const menuActive = menu.contains(target);
+    const items = menuActive ? availableMenu() : availableRow();
+    if (!items.includes(target)) return;
+    if (event.key === 'Tab' && menuActive) {
+      closeMenu();
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const index = items.indexOf(target);
+    const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+    const next = event.key === 'Home' ? items[0] : event.key === 'End' ? items.at(-1)
+      : items[(index + delta + items.length) % items.length];
+    next?.focus();
+  });
 
   function syncMenu(): void {
     bar.classList.toggle('fmt-open', open);
@@ -177,19 +209,28 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
 
   function closeMenu(): void {
     if (!open) return;
+    if (menu.contains(document.activeElement)) (more.hidden ? availableRow()[0] : more)?.focus();
     open = false;
     syncMenu();
+    syncTabStop();
   }
 
-  more.addEventListener('click', () => {
-    open = !open;
-    syncMenu();
+  more.addEventListener('click', (event) => {
+    if (open) closeMenu();
+    else {
+      open = true;
+      syncMenu();
+      if (event.detail === 0) availableMenu()[0]?.focus();
+    }
   });
   document.addEventListener('pointerdown', (event) => {
     if (open && !bar.contains(event.target as Node)) closeMenu();
   });
   document.addEventListener('keydown', (event) => {
-    if (open && event.key === 'Escape') closeMenu();
+    if (open && event.key === 'Escape') {
+      if (bar.contains(document.activeElement)) event.preventDefault();
+      closeMenu();
+    }
   });
 
   /** 窄屏一条放不下时，把排不下的收进「更多」。宽屏这条栏宽度由内容决定，永远排得下。 */
@@ -198,6 +239,7 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
     if (!narrow.matches) {
       more.hidden = true;
       closeMenu();
+      syncTabStop();
       return;
     }
     /* 先让「更多」占位再量行宽：row 是 flex:1，这时它的宽度就是行内按钮真正可用的宽度。 */
@@ -218,6 +260,7 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
     });
     more.hidden = overflow.length === 0;
     if (more.hidden) closeMenu();
+    syncTabStop();
   }
 
   new ResizeObserver(() => layout()).observe(bar);
@@ -259,11 +302,14 @@ export function createFmtBar(bar: HTMLElement, toggle: (kind: string) => void, a
     },
     setHistory(state: HistoryState) {
       for (const btn of [...rowButtons, ...menuButtons]) {
-        if (btn.dataset.act === 'undo') btn.disabled = !state.undo;
-        else if (btn.dataset.act === 'redo') btn.disabled = !state.redo;
+        const disabled = btn.dataset.act === 'undo' ? !state.undo : btn.dataset.act === 'redo' ? !state.redo : false;
+        if (disabled && document.activeElement === btn) (availableRow().find(item => item !== btn))?.focus();
+        btn.disabled = disabled;
       }
+      syncTabStop();
     },
     refreshLabels() {
+      bar.setAttribute('aria-label', t('format'));
       more.title = t('moreFormat');
       more.setAttribute('aria-label', t('moreFormat'));
       const catalog = [...ITEMS, ...ACTIONS];
