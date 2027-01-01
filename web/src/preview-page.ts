@@ -25,6 +25,10 @@ const hosted = first && route.get('host') === 'browser';
 const manual = hosted && !batch && !automatic ? /^#([a-f0-9-]{36})(?:!([a-f0-9]{64}))?$/.exec(location.hash) : null;
 const ticket = automatic?.[1] ?? manual?.[1] ?? '';
 const expectedOwner = automatic?.[2] ?? manual?.[2];
+// Only the Android host with a NoteDigest port can present a transparent consent surface.
+const inlineConsent = manual && expectedOwner && route.get('surface') === 'inline' && window.top === window
+  ? (window as any).NoteDigest : undefined;
+let presented = false;
 let reselect = false;
 async function accountKey(app: string | undefined, uuid: string) {
   if (app !== APP || !uuid) throw Error('identity');
@@ -69,7 +73,7 @@ close.onclick = () => {
   if (parent !== window) parent.postMessage('note-preview-close', 'https://app.superlight');
   else window.close();
 };
-// The two native hosts compare in their own notes page. Only ask here for missing consent.
+// The native host compares the manifest. This page only requests missing consent.
 $('#preview').hidden = hosted;
 if (manual) {
   if ((window as any).NoteDigest || /Android/.test(navigator.userAgent)) document.documentElement.setAttribute('data-note-layout','mobile');
@@ -95,6 +99,16 @@ if (manual) {
   document.body.append(dialog);
   containDialogTab(dialog);
   dialog.showModal();
+  if (inlineConsent) {
+    document.body.style.background = 'transparent';
+    const theme = route.get('theme');
+    if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+    dialog.onclick = event => {
+      if (event.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) scan.click();
+    };
+  }
   dialog.oncancel = event => { event.preventDefault(); scan.click(); };
 }
 const labels = {
@@ -205,7 +219,11 @@ function busy(value: boolean) {
     el.disabled = value;
   if (manual) {
     connect.hidden = value || delivered;
-    if (value) status.textContent = t('正在比较笔记…','Comparing notes…');
+    if (inlineConsent && !value && !delivered && !presented) {
+      presented = true;
+      inlineConsent.postMessage('note-consent-ready:' + ticket);
+    }
+    if (value) status.textContent = t('正在检查笔记访问权限…','Checking note access…');
     else if (!status.textContent) status.textContent = t('请授权极轻笔记访问已连接的 Puter 账号。','Authorize Superlight Note with your connected Puter account.');
     return;
   }
@@ -215,8 +233,8 @@ function busy(value: boolean) {
 function cancel() {
   active?.abort();
   active = undefined;
-  busy(false);
   clear();
+  busy(false);
 }
 function reset() {
   owner = '';
@@ -226,7 +244,7 @@ function reset() {
   select.replaceChildren();
   $('#options').hidden = true;
   $('#account').textContent = 'Puter';
-  connect.textContent = t('连接 Puter', 'Connect Puter');
+  connect.textContent = manual ? t('授权', 'Authorize') : t('连接 Puter', 'Connect Puter');
 }
 async function run(authorize: boolean, gesture = false) {
   clear();
@@ -239,7 +257,7 @@ async function run(authorize: boolean, gesture = false) {
       const loaded = await loadPuter();
       control.signal.throwIfAborted();
       sdk = loaded;
-      if (!sdk.auth.isSignedIn() && !gesture) return abortWorker(true);
+      if (!manual && !sdk.auth.isSignedIn() && !gesture) return abortWorker(true);
     }
     if (reselect && gesture) {
       await sdk.auth.signOut();
@@ -249,7 +267,11 @@ async function run(authorize: boolean, gesture = false) {
     }
     if (!sdk.auth.isSignedIn()) {
       if (!authorize) throw Error('identity');
-      if (!gesture) return;
+      if (!gesture) {
+        status.textContent = t('请授权极轻笔记访问已连接的 Puter 账号。','Authorize Superlight Note with your connected Puter account.');
+        return;
+      }
+      if (manual) status.textContent = t('正在等待 Puter 授权…','Waiting for Puter authorization…');
       await sdk.auth.signIn();
       control.signal.throwIfAborted();
     }
@@ -299,6 +321,7 @@ async function run(authorize: boolean, gesture = false) {
         if (ticket) {
           const account = await accountKey(sdk.appID,owner);
           if (automatic && automatic[2]!==account) throw Error('identity');
+          if (manual) status.textContent = t('正在读取云端笔记…','Reading cloud notes…');
           const rows = await api.firstPreview([],undefined,automatic && !comparing?'native':undefined);
           const user = await sdk.auth.getUser() as {uuid?:string};
           if (!user.uuid || user.uuid !== owner) throw Error('identity');
@@ -311,8 +334,8 @@ async function run(authorize: boolean, gesture = false) {
           control.signal.throwIfAborted();
           port.postMessage((comparing?'note-compare-digest:':'note-digest:')+ticket+':'+account+':'+data);
           delivered = true;
-          if (manual) scan.textContent = t('返回笔记','Return to notes');
-          status.textContent = t('请返回笔记查看比较结果。','Return to notes to review the comparison.');
+          if (manual) scan.textContent = t('关闭','Close');
+          status.textContent = t('已读取云端笔记。','Cloud notes read.');
           return;
         }
         const {compareFirst, deviceFiles} = await import('./note-sync/first-preview');
@@ -396,11 +419,11 @@ async function run(authorize: boolean, gesture = false) {
     if (manual && expired) {
       reselect = true;
       reset();
-      status.textContent = t('授权已失效，请重新连接 Puter。','Authorization expired. Reconnect to Puter.');
+      status.textContent = t('笔记授权已过期，请重新授权。','Note access expired. Authorize again.');
       return;
     }
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
-    if (manual && sdk?.auth.isSignedIn()) connect.textContent = t('重试','Retry');
+    if (manual && (!sdk || sdk.auth.isSignedIn())) connect.textContent = t('重试','Retry');
     status.textContent =
       code === 'incomplete'
         ? t(
@@ -443,7 +466,7 @@ scan.onclick = () => {
   cancel();
   const w = window as any;
   if (!delivered) (w.NoteDigest ?? w.__slBridge ?? w.chrome?.webview)?.postMessage('note-cancel:'+ticket);
-  status.textContent = t('请返回笔记。','Return to notes.');
+  status.textContent = t('已取消。','Cancelled.');
   connect.hidden = true;
   if (delivered && !w.NoteDigest && document.visibilityState === 'visible') window.close();
 };

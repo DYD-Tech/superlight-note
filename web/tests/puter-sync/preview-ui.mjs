@@ -47,6 +47,10 @@ export async function verify(phase) {
     target.onchange();
   }
   await wait(() => !el('connect').disabled);
+  if (phase==='digest' || phase==='rust-digest') {
+    if (el('connect').hidden || !/请授权|Authorize/.test(el('status').textContent) ||
+        /比较|Comparing/.test(el('status').textContent)) throw Error('authorization state');
+  }
   el('connect').click();
   await wait(() => /已取消登录|Sign-in cancelled/.test(el('status').textContent));
   el('connect').click();

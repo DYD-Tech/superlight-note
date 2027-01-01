@@ -133,6 +133,7 @@ window.noteTarget = (() => {
     function disableAction() {
       if(document.activeElement===go)title.focus({preventScroll:true})
       go.disabled=true
+      go.hidden=true
     }
     let binding=false
     dialog.oncancel=e=>{if(binding)e.preventDefault()}
@@ -173,7 +174,7 @@ window.noteTarget = (() => {
     const warning = document.createElement('p')
     warning.className='note-dialog-copy'
     body.append(warning)
-    let comparing, deadline
+    let comparing, deadline, presenting = false
     function finishComparison() {
       if(!comparing)return
       comparing=null
@@ -206,7 +207,8 @@ window.noteTarget = (() => {
       confirming = false
 
       warning.textContent=''
-      go.disabled = false
+      go.disabled=false
+      go.hidden=false
     }
     go.onclick = () => {
       if(transfer){
@@ -248,18 +250,27 @@ window.noteTarget = (() => {
         return
       }
       if (id) return
-      info.textContent=t('比较本地和云端笔记，不修改文件。','Compare local and cloud notes without making changes.')
+      info.textContent=''
       warning.textContent=''
       id = crypto.randomUUID()
       disableAction()
-      status.textContent = t('正在比较…','Comparing…')
+      status.textContent = t('正在比较本机和云端笔记…','Comparing local and cloud notes…')
       if (service==='puter') {
         if(enabling && window.SuperlightNotes && !window.NoteBatch)return current.receive(id+':error')
-        startPuter(id,enabling)
+        startPuter(id,enabling || !!window.NoteBatch)
       } else send('note-first-start:'+id)
     }
     current = {
       close: () => dialog.close(),
+      // Detach the modal and its backdrop together. Keep the comparison request alive.
+      consent(ticket, visible) {
+        if (!id || ticket !== id || binding || batch || comparing) return false
+        if (presenting === visible) return true
+        if (visible) { dialog.remove(); dialog.removeAttribute('open') }
+        else { document.body.append(dialog); dialog.showModal() }
+        presenting = visible
+        return true
+      },
       receive(data) {
         const [job, payload] = data.split(':')
         if(batch && job===batch){
@@ -308,6 +319,7 @@ window.noteTarget = (() => {
           if(job===stateId){
             if(manual && !active.startsWith('puter-'))return dialog.close()
             go.disabled=false
+            go.hidden=false
             go.click()
           }else{
             id=null
@@ -330,12 +342,14 @@ window.noteTarget = (() => {
           }
           return
         }
+        if (presenting && job === id) this.consent(job,false)
         if (!id || job !== id || dialog.open===false) return
         if(payload==='auth' && comparing===job){
           stop()
           id=crypto.randomUUID()
           disableAction()
-          status.textContent=t('请授权极轻笔记访问当前 Puter 账号。','Authorize Notes for the connected Puter account.')
+          info.textContent=''
+          status.textContent=t('正在检查笔记访问权限…','Checking note access…')
           startPuter(id,false)
           return
         }
@@ -349,6 +363,7 @@ window.noteTarget = (() => {
         finishComparison()
         clearTimeout(timer)
         go.disabled=false
+        go.hidden=false
         status.textContent = t('未能完整比较。请检查 WebDAV 设置、目录权限和网络后重试。','Comparison incomplete. Check WebDAV, permissions and network.')
         if (payload === 'error') {
           info.textContent=''
@@ -464,5 +479,5 @@ window.noteTarget = (() => {
     dialog.showModal()
     send('note-first-state:'+stateId)
   }
-  return {show,background,edit:()=>scheduler?.edit(),receive:data=>{waiting?.(data);current?.receive(data)}}
+  return {show,background,consent:(ticket,visible)=>current?.consent(ticket,visible),edit:()=>scheduler?.edit(),receive:data=>{waiting?.(data);current?.receive(data)}}
 })()
