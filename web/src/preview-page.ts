@@ -219,10 +219,6 @@ function busy(value: boolean) {
     el.disabled = value;
   if (manual) {
     connect.hidden = value || delivered;
-    if (inlineConsent && !value && !delivered && !presented) {
-      presented = true;
-      inlineConsent.postMessage('note-consent-ready:' + ticket);
-    }
     if (value) status.textContent = t('正在检查笔记访问权限…','Checking note access…');
     else if (!status.textContent) status.textContent = t('请授权极轻笔记访问已连接的 Puter 账号。','Authorize Superlight Note with your connected Puter account.');
     return;
@@ -456,6 +452,12 @@ async function run(authorize: boolean, gesture = false) {
     if (active === control) {
       active = undefined;
       busy(false);
+      // Keep the local checking card until this attempt has an actionable result.
+      // Successful reads use the digest; cancelled attempts never take the surface.
+      if (inlineConsent && !delivered && !presented) {
+        presented = true;
+        inlineConsent.postMessage('note-consent-ready:' + ticket);
+      }
     }
   }
 }
