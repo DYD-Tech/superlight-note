@@ -24,7 +24,7 @@ export default defineConfig({
   }],
   build: {
     rolldownOptions: {
-      input: [entry('index.html'), entry('en/index.html'), entry('app/index.html'), entry('preview/index.html'), entry('sync/index.html')],
+      input: [entry('index.html'), entry('en/index.html'), entry('app/index.html'), entry('preview/index.html'), entry('sync/index.html'), entry('account/index.html')],
     },
   },
 });
