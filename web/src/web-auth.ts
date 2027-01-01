@@ -16,11 +16,13 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
   const confirm = dialog.querySelector<HTMLButtonElement>('#sign-in-confirm')!;
   const status = dialog.querySelector<HTMLElement>('#sign-in-status')!;
   const cancel = dialog.querySelector<HTMLButtonElement>('#sign-in-cancel')!;
+  const title = dialog.querySelector<HTMLElement>('#sign-in-title')!;
   containDialogTab(dialog);
   applyStaticI18n(dialog);
   document.body.append(dialog);
   let puter: Puter | null = null;
   let busy = false;
+  let explicitlyOpened = false;
   let message: AuthStatus | null = null;
 
   function paint(): void {
@@ -36,11 +38,20 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
     status.dataset.kind = failed ? 'error' : '';
   }
 
-  function show(): void {
+  function openDialog(automatic: boolean): void {
     if (dialog.open) return;
+    title.autofocus = automatic;
+    cancel.autofocus = !automatic;
     paint();
     dialog.showModal();
     if (!puter && !busy) void prepare();
+  }
+
+  function show(): void {
+    // A manual request (even while startup is loading) must not be replaced or
+    // reopened by the automatic entry after the user dismisses it.
+    explicitlyOpened = true;
+    openDialog(false);
   }
 
   async function enter(ready: Puter): Promise<void> {
@@ -65,11 +76,11 @@ export function mountWebAuth(openLibrary: (puter: Puter) => Promise<void>): {
       puter = await loadPuter();
       message = null;
       if (puter.auth.isSignedIn()) await enter(puter);
-      else if (openSignIn) show();
+      else if (openSignIn && !explicitlyOpened) openDialog(true);
     } catch {
       puter = null;
       message = 'loginUnavailable';
-      if (openSignIn) show();
+      if (openSignIn && !explicitlyOpened) openDialog(true);
     } finally {
       busy = false;
       paint();

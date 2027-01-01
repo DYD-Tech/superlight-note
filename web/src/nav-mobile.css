@@ -375,7 +375,7 @@
 }
 
 .list-fab:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 1px solid var(--action-focus);
   outline-offset: 3px;
 }
 

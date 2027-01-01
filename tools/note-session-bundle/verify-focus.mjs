@@ -2,13 +2,13 @@
 // No real account, note, new profile or browser-visible window.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve, sep, extname } from 'node:path';
 import { build } from 'esbuild';
 
-const [, , browser, profileArg] = process.argv;
+const [, , browser, profileArg, captureDir] = process.argv;
 assert(browser && profileArg, 'Pass the browser executable and existing dedicated test profile directory');
 const profile = realpathSync(profileArg);
 assert(existsSync(join(profile, 'Default', 'Preferences')), 'Use an existing dedicated test profile');
@@ -41,9 +41,19 @@ const page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content
   +'const auth=fixture.mountWebAuth(async()=>{});const d=fixture.mountDialogs({saveNow:async()=>false,snapshot:()=>({statusText:"failed"})});'
   +'q("#open-login").onclick=()=>auth.show();q("#open-rename").onclick=()=>d.rename("test","note",async()=>({ok:false,message:"duplicate"}));</script>';
 const server = http.createServer((req, res) => {
-  res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:");
-  res.end(page);
+  const path = new URL(req.url, 'http://fixture').pathname;
+  res.setHeader('Content-Security-Policy',"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data: blob:; worker-src 'self' blob:");
+  if (path === '/fixture/') {
+    res.setHeader('Content-Type','text/html; charset=utf-8');
+    return res.end(page);
+  }
+  const file = resolve(dist, '.'+(path.endsWith('/') ? path+'index.html' : path));
+  if (!file.startsWith(resolve(dist)+sep) || !existsSync(file) || !statSync(file).isFile()) {
+    res.statusCode=404; return res.end();
+  }
+  const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'};
+  res.setHeader('Content-Type',mime[extname(file)] || 'application/octet-stream');
+  res.end(readFileSync(file));
 });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
 const origin = 'http://127.0.0.1:'+server.address().port;
@@ -52,7 +62,7 @@ try {
   const started = Date.now();
   child = spawn(browser, ['--user-data-dir='+profile,'--profile-directory=Default','--headless=new',
     '--remote-debugging-port=0','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking',
-    '--disable-extensions','about:blank'], {windowsHide:true,stdio:'ignore'});
+    '--disable-extensions','--edge-skip-compat-layer-relaunch','about:blank'], {windowsHide:true,stdio:'ignore'});
   let target;
   for (let i=0; i<100 && !target; i++) {
     await delay(120);
@@ -90,34 +100,100 @@ try {
     for(const type of ['mousePressed','mouseReleased']) await call('Input.dispatchMouseEvent',{...coord,type,button:'left',clickCount:1});
   };
   const key=async (key,shift=false)=>{
-    const vk={Tab:9,Escape:27,' ':32}[key];
+    const vk={Tab:9,Escape:27,Enter:13,' ':32}[key];
     for(const type of ['keyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key,code:key===' '?'Space':key,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk,modifiers:shift?8:0});
   };
-  const focus=()=>evaluate('(()=>{let e=document.activeElement,c=getComputedStyle(e),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {id:e.id,visible:e.matches(":focus-visible"),outline:c.outlineColor,style:c.outlineStyle,inside:r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,uncovered:e===hit||e.contains(hit)}})()');
+  const focus=()=>evaluate('(()=>{let e=document.activeElement,c=getComputedStyle(e),p=getComputedStyle(e,"::after"),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {id:e.id,tag:e.tagName,visible:e.matches(":focus-visible"),outline:c.outlineColor,style:c.outlineStyle,outlineWidth:c.outlineWidth,pseudo:p.content,pseudoStyle:p.borderTopStyle,pseudoColor:p.borderTopColor,pseudoWidth:p.borderTopWidth,pseudoRadius:p.borderTopLeftRadius,pseudoTop:p.top,pseudoPointer:p.pointerEvents,inside:r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,uncovered:e===hit||e.contains(hit)}})()');
+  const hasIndicator=f=>f.style==='solid' && parseFloat(f.outlineWidth)>0 || !['none','normal'].includes(f.pseudo) && f.pseudoStyle==='solid' && parseFloat(f.pseudoWidth)>0;
+  const expectCardFocus=(f,expected,scheme,forced)=>{
+    const ink=scheme==='light'?'rgb(100, 107, 117)':'rgb(181, 188, 198)';
+    assert(f.id===expected&&f.visible&&f.inside&&f.uncovered&&hasIndicator(f),JSON.stringify(f));
+    assert.equal(f.pseudoStyle,'solid',JSON.stringify(f));
+    assert.equal(f.pseudoPointer,'none');
+    assert(parseFloat(f.pseudoRadius)>=6&&parseFloat(f.pseudoRadius)<=8,JSON.stringify(f));
+    assert(parseFloat(f.pseudoTop)>=3&&parseFloat(f.pseudoTop)<=4,JSON.stringify(f));
+    if(!forced) {assert.equal(f.pseudoWidth,'1px');assert.equal(f.pseudoColor,ink);}
+    else {assert(parseFloat(f.pseudoWidth)>=1,JSON.stringify(f));assert.notEqual(f.pseudoColor,ink);}
+  };
+  const nav=async route=>{
+    const url=origin+route;
+    await call('Page.navigate',{url});
+    await wait('location.href==='+JSON.stringify(url)+' && document.readyState==="complete"');
+  };
+  const openAutomatic=()=>wait('document.querySelector("#sign-in-dialog")?.open && !document.querySelector("#sign-in-confirm")?.disabled');
+  const noAutoButton=async()=>{
+    const f=await focus();
+    assert(await evaluate('window.puter?.auth?.isSignedIn?.()===false && !document.querySelector("#sign-in-status").textContent'),JSON.stringify(await evaluate('({puter:!!window.puter,status:document.querySelector("#sign-in-status").textContent})')));
+    assert.equal(f.id,'sign-in-title',JSON.stringify(f));
+    assert(!hasIndicator(f),JSON.stringify(f));
+    assert(await evaluate('Array.from(document.querySelectorAll("#sign-in-dialog button")).every(e=>{const c=getComputedStyle(e),p=getComputedStyle(e,"::after");return c.outlineStyle==="none"&&(p.content==="none"||p.content==="normal"||p.borderTopStyle==="none")})'));
+  };
+  const capture=async name=>{
+    if(!captureDir)return;
+    const rect=await evaluate('(()=>{let r=document.querySelector("#sign-in-dialog").getBoundingClientRect();return {x:Math.max(0,r.x-40),y:Math.max(0,r.y-44),width:Math.min(innerWidth,r.width+80),height:Math.min(innerHeight,r.height+88),scale:1}})()');
+    const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false,clip:rect});
+    const file=join(captureDir,name);
+    assert(!existsSync(file),'Refusing to overwrite an existing screenshot');
+    writeFileSync(file,Buffer.from(shot.data,'base64'));
+  };
+  // The actual built site's auth module is untouched: inject only an unsigned test SDK.
+  // CSP prevents any outgoing SDK/data calls; no live account or note is opened.
+  await call('Page.enable');
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:"window.puter={auth:{isSignedIn(){return false},signIn(){throw Error('offline test: no real auth')}},fs:new Proxy({},{get(){return()=>{throw Error('offline fixture forbids data')}}})};"});
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'},{name:'forced-colors',value:'none'}]});
+  await call('Emulation.setDeviceMetricsOverride',{width:1100,height:880,deviceScaleFactor:1,mobile:false});
+  // First real navigation, no click, no key event in this renderer.
+  await nav('/app/?signin=1&lang=zh');
+  await openAutomatic(); await noAutoButton();
+  await capture('focus-v2-automatic.png');
+  await key('Tab'); expectCardFocus(await focus(),'sign-in-cancel','light',false);
+  await capture('focus-v2-keyboard.png');
+  await key('Tab'); expectCardFocus(await focus(),'sign-in-confirm','light',false);
+  await key('Tab'); expectCardFocus(await focus(),'sign-in-cancel','light',false);
+  await key('Tab',true); expectCardFocus(await focus(),'sign-in-confirm','light',false);
+  await key('Escape'); await wait('!document.querySelector("#sign-in-dialog").open');
+  console.log('PASS real fresh /app/?signin=1, title then Tab wraps, Escape');
+  // Repeat via the actual public sign-in link, explicitly keyboard initiated navigation.
+  await nav('/');
+  for(let i=0;i<25;i++){
+    await key('Tab');
+    if(await evaluate(`document.activeElement.matches('a[href*="signin=1"]')`)) break;
+  }
+  assert(await evaluate(`document.activeElement.matches('a[href*="signin=1"]')`),'public sign-in link not keyboard reachable');
+  await key('Enter'); await wait('location.pathname==="/app/"&&new URLSearchParams(location.search).get("signin")==="1"');
+  await openAutomatic(); await noAutoButton();
+  await key('Tab',true);expectCardFocus(await focus(),'sign-in-confirm','light',false);
+  await key('Tab');expectCardFocus(await focus(),'sign-in-cancel','light',false);
+  await key('Escape');await wait('!document.querySelector("#sign-in-dialog").open');
+  console.log('PASS real keyboard-triggered public navigation, automatic title focus, Shift+Tab');
+  // Unadorned /app/ is a welcome preview; sync/preview must not auto-open a login card.
+  for(const route of ['/app/','/preview/','/sync/']){
+    await nav(route);
+    if(route==='/app/') await wait('document.querySelector("#boot").hidden && !document.querySelector("#app").hidden');
+    assert(await evaluate('!document.querySelector("dialog[open]")'),'unexpected auto-open: '+route);
+  }
+  console.log('PASS actual ordinary /app/, /preview/ and /sync/ initial navigation');
+
   const id=async expected=>assert.equal((await focus()).id,expected);
   for(const [scheme,width,height,forced] of [
     ['light',1100,880,false],['dark',1100,880,false],['light',360,300,false],['light',360,300,true],
   ]){
     await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scheme},{name:'forced-colors',value:forced?'active':'none'}]});
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<800});
-    const url=origin+'/?'+scheme+width+height+forced;
+    const url=origin+'/fixture/?'+scheme+width+height+forced;
     await call('Page.navigate',{url});
     await wait('location.href==='+JSON.stringify(url)+' && document.readyState==="complete"');
     await mouse('#open-login');
     await wait('document.querySelector("#sign-in-dialog").open && !document.querySelector("#sign-in-confirm").disabled');
     const init=await focus();
-    assert(init.id==='sign-in-cancel'&&!init.visible&&init.style==='none',JSON.stringify(init));
+    assert(init.id==='sign-in-cancel'&&!init.visible&&!hasIndicator(init),JSON.stringify(init));
     await key('Tab');
-    const keyboard=await focus();
-    const ink=scheme==='light'?'rgb(32, 35, 40)':'rgb(241, 242, 244)';
-    assert(keyboard.id==='sign-in-confirm'&&keyboard.visible&&keyboard.style==='solid'&&keyboard.inside&&keyboard.uncovered,JSON.stringify(keyboard));
-    if(!forced)assert.equal(keyboard.outline,ink);
+    expectCardFocus(await focus(),'sign-in-confirm',scheme,forced);
     await key('Tab');await id('sign-in-cancel');
     await key('Tab',true);await id('sign-in-confirm');
     await key('Escape');await id('open-login');
     await key(' ');await wait('document.querySelector("#sign-in-dialog").open');
-    const opened=await focus();assert(opened.id==='sign-in-cancel'&&opened.visible,JSON.stringify(opened));
-    if(!forced)assert.equal(opened.outline,ink);
+    expectCardFocus(await focus(),'sign-in-cancel',scheme,forced);
     await key('Escape');await id('open-login');
     await mouse('#open-rename');await wait('document.querySelector("#rename-dialog").open');
     const input=await focus();assert.equal(input.id,'rename-name');

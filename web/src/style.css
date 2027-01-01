@@ -33,6 +33,7 @@
   --bg-sidebar: #f9f8f7;    /* N --c-bacSec、I:4 */
   --card: #ffffff;          /* I:6 --bg-elev */
   --text: #2c2c2b;          /* N --c-texPri（旧值 #37352f 是 R/I 时代的正文色） */
+  --action-focus: #646b75;
   --ink: #2c2c2b;           /* 同 --text */
   --ink-strong: #5f5e59;    /* N --c-texAccPri（旧值 rgba(55,53,47,.8)） */
   --muted: #7d7a75;         /* N --c-texSec（旧值 rgba(55,53,47,.65)） */
@@ -96,6 +97,7 @@
     --list-bg: #000000;
     --card: #202020;        /* N --c-bacSec、I:37 --bg-elev */
     --text: #f0efed;        /* N --c-texPri（旧值 rgba(255,255,255,.81)） */
+    --action-focus: #b5bcc6;
     --ink: #f0efed;
     --ink-strong: #bcbab6;  /* N --c-texAccPri（旧值纯白出自 R:102） */
     --muted: #ada9a3;       /* N --c-texSec（旧值 .443） */
@@ -176,10 +178,14 @@ input {
   color: inherit;
 }
 
-/* R:1263-1264 按钮焦点环：实色描边 + 2px 外偏，不用主色半透明。 */
+/* Ordinary actions: a neutral, thin, keyboard-visible indicator. Keep it
+   outside the control so it also contrasts with a blue primary action. */
+@media (forced-colors: active) {
+  :root { --action-focus: Highlight; }
+}
 button:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 1px solid var(--action-focus);
   outline-offset: 2px;
 }
 
@@ -499,8 +505,8 @@ summary:focus-visible {
 }
 
 .tree-page:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
+  outline: 1px solid var(--action-focus);
+  outline-offset: -1px;
 }
 
 .tree-kind-icon {
@@ -570,15 +576,13 @@ summary:focus-visible {
   pointer-events: none;
 }
 
-.tree-more:hover,
-.tree-more:focus-visible {
+.tree-more:hover {
   background: rgba(55, 53, 47, 0.08);
   color: var(--ink);
 }
 
 @media (prefers-color-scheme: dark) {
-  .tree-more:hover,
-  .tree-more:focus-visible {
+  .tree-more:hover {
     background: rgba(255, 255, 255, 0.08);
   }
 }

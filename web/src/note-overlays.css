@@ -61,8 +61,8 @@
 }
 .note-panel :is(button, input) { font-family: inherit; }
 .note-panel button:focus-visible {
-  outline: 2px solid var(--note-panel-ink);
-  outline-offset: -2px;
+  outline: 1px solid var(--note-panel-sub);
+  outline-offset: -1px;
 }
 
 .note-dialog {
@@ -140,6 +140,7 @@ dialog.note-dialog::backdrop { background: transparent; }
   border-top: 1px solid var(--note-panel-rule);
 }
 .note-panel .note-dialog-actions button {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: var(--card-action-height);
@@ -157,6 +158,20 @@ dialog.note-dialog::backdrop { background: transparent; }
   cursor: pointer;
 }
 .note-panel .note-dialog-actions button + button { border-left: 1px solid var(--note-panel-rule); }
+/* Keep the full-width cells, dividers and hit areas unchanged. The keyboard
+   cue is an inset rounded ring, separate from hover or press. */
+.note-panel .note-dialog-actions button:focus-visible { outline: none; }
+.note-panel .note-dialog-actions button:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--note-panel-sub);
+  border-radius: 7px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+/* A static title is the initial reading position only for the automatic sign-in. */
+#sign-in-title[tabindex="-1"]:focus { outline: none; }
 .note-panel .note-dialog-actions :is(.primary, .note-primary) { color: var(--note-panel-accent); }
 .note-panel :is(.note-dialog-actions, .note-menu-actions) button.danger,
 .note-panel.note-menu-actions button.danger { color: var(--note-panel-danger); }
@@ -313,7 +328,7 @@ dialog.note-dialog::backdrop { background: transparent; }
 @media (hover: hover) and (pointer: fine) {
   .note-picker .mvRow:hover { background: var(--note-panel-hover); }
 }
-.note-picker .mvRow:active, .note-picker .mvRow:focus-visible { background: var(--note-panel-hover); }
+.note-picker .mvRow:active { background: var(--note-panel-hover); }
 
 .note-format-menu {
   max-width: calc(100vw - 16px);
@@ -338,4 +353,5 @@ dialog.note-dialog::backdrop { background: transparent; }
   .note-panel { border: 1px solid ButtonText; box-shadow: none; }
   .note-panel input[type="text"] { border-color: ButtonText; }
   .note-panel button:focus-visible { outline-color: Highlight; }
+  .note-panel .note-dialog-actions button:focus-visible::after { border-color: Highlight; forced-color-adjust: none; }
 }
