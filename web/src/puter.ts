@@ -1,3 +1,5 @@
+import {pageSession} from './puter-session.ts';
+
 export interface PuterUser {
   username?: string;
   email?: string;
@@ -71,7 +73,7 @@ declare global {
 let puterPromise: Promise<Puter> | null = null;
 
 export function loadPuter(): Promise<Puter> {
-  if (window.puter) return Promise.resolve(window.puter);
+  if (window.puter) return Promise.resolve(pageSession(window.puter));
   if (!puterPromise) {
     puterPromise = new Promise<Puter>((resolve, reject) => {
       const script = document.createElement('script');
@@ -82,7 +84,7 @@ export function loadPuter(): Promise<Puter> {
         reject(new Error(message));
       };
       script.onload = () => {
-        if (window.puter) resolve(window.puter);
+        if (window.puter) resolve(pageSession(window.puter));
         else fail('Puter 脚本加载了，但没有找到 puter 全局对象');
       };
       script.onerror = () => fail('Puter 脚本加载失败，检查网络后重试');

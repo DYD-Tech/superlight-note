@@ -155,6 +155,23 @@ export class NotesSession {
     this.emit();
   }
 
+  disconnectCloud(): void {
+    if (!this.vault || this.vault.local || this.vault.external) return;
+    window.clearTimeout(this.saveTimer);
+    this.backlinkIndex?.cancel();
+    this.backlinkIndex = null;
+    this.vault = null;
+    this.openRequest++;
+    this.libraryId++;
+    this.saveState.reset('');
+    this.items = [];
+    this.navEpoch++;
+    this.syncState = 'idle';
+    if (!this.dirty) this.closeCurrent();
+    this.setStatus(this.dirty ? 'disconnectedDraft' : 'disconnected', 'error');
+    this.emit();
+  }
+
   private showWelcome(): void {
     if (!this.preview || !this.editor) return;
     const locale = getLocale();
@@ -258,6 +275,11 @@ export class NotesSession {
       return;
     }
     this.dirty = !!this.saveState.pending || this.saveState.isDirty(this.editor?.getDoc() ?? '');
+    if (!this.vault) {
+      this.dirty = true;
+      this.setStatus('disconnectedDraft', 'error');
+      return;
+    }
     this.setStatus(this.dirty ? 'unsaved' : '');
     this.scheduleSave();
   }

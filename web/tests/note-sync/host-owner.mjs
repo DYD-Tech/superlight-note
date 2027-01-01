@@ -8,7 +8,7 @@ const js=buildSync({entryPoints:['src/preview-page.ts'],bundle:true,write:false,
 const appID='app-8c6d7fc1-3451-45c0-ad35-09ca972a6dba'
 const owner=createHash('sha256').update([appID,'selected','notes/'].join('\n')).digest('hex')
 const id='11111111-1111-4111-8111-111111111111'
-for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','missing','wrong','network','expired','reconnect','denied']){
+for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','missing','wrong','network','expired','reconnect','denied','wrongChoice']){
   const comparing=['quiet','missing','wrong','network','expired','denied'].includes(scenario)
   const auto=comparing||scenario==='auto'
   const nodes={},calls=[],messages=[]
@@ -21,9 +21,9 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
     hasAttribute:()=>true,replaceChildren(){},append(){},after(){},setAttribute(){},removeAttribute(){},addEventListener(){}
   })
   const document={body:node(),documentElement:node(),querySelector:q=>nodes[q]??=node(),createElement:node,getElementById:q=>q==='preview'?node():nodes[q]}
-  let uuid=['desktop','ready','quiet','network','expired','reconnect','denied'].includes(scenario)?'selected':['login','cancel','missing'].includes(scenario)?'':'old'
+  let uuid=['desktop','ready','quiet','network','expired','reconnect','denied'].includes(scenario)?'selected':['login','cancel','missing','wrongChoice'].includes(scenario)?'':'old'
   const sdk={appID,auth:{isSignedIn:()=>!!uuid,async getUser(){if(scenario==='network')throw Error('offline');if(scenario==='expired'||(scenario==='reconnect'&&!calls.length))throw {code:'invalid_token'};return {uuid,username:'same-display-name'}},
-    async signOut(){uuid='';calls.push('out')},async signIn(){uuid='selected';calls.push('in')}},
+    async signOut(){uuid='';calls.push('out')},async signIn(){uuid=scenario==='wrongChoice'?'other':'selected';calls.push('in')}},
     fs:{async readdir(){calls.push('read');if(scenario==='denied')throw {code:'unauthorized'};return []}}}
   const window={puter:sdk,addEventListener(){},NoteDigest:{postMessage:m=>messages.push(m)}}
   if(scenario==='desktop'){window.chrome={webview:window.NoteDigest};delete window.NoteDigest}
@@ -31,6 +31,15 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','
   const location={search:'?host=browser&lang=en'+(comparing?'&auto=1&compare=1':auto?'&auto=1':''),hash:'#'+id+(auto?'.':'!')+owner}
   runInNewContext(js,{document,window,parent:window,navigator:{language:'en'},location,URLSearchParams,crypto,AbortController,TextEncoder,TextDecoder,setTimeout,clearTimeout,Option:class{}})
   const until=async f=>{for(let i=0;i<100&&!f();i++)await wait(10);assert.ok(f(),nodes['#status'].textContent)}
+  if(scenario==='wrongChoice'){
+    await until(()=>!nodes['#connect'].disabled)
+    nodes['#connect'].onclick()
+    await until(()=>nodes['#connect'].textContent==='Switch account')
+    assert.deepEqual(calls,['in','out'])
+    assert.equal(uuid,'')
+    assert.deepEqual(messages,[])
+    continue
+  }
   if(scenario==='reconnect'){
     await until(()=>!nodes['#connect'].disabled)
     assert.deepEqual(calls,[])

@@ -39,9 +39,16 @@ async function boot(): Promise<void> {
 
 async function mount(): Promise<void> {
   const session = new NotesSession(createWelcomePreview());
+  let disconnected = false;
+  window.addEventListener('sl-puter-disconnected', () => { disconnected = true; });
   const auth = mountWebAuth(openLibrary);
+  function showSignIn() {
+    if (!disconnected) return auth.show();
+    if (session.snapshot().dirty) session.notifyError('disconnectedDraft');
+    else location.reload();
+  }
   const libraryAction: LibraryAction = (action) => () => {
-    if (session.previewing) auth.show();
+    if (session.previewing) showSignIn();
     else action();
   };
   const dialogs = mountDialogs(session);
@@ -55,12 +62,13 @@ async function mount(): Promise<void> {
   const mobile = mountMobileNav(session, dialogs, libraryAction, syncLocal);
   mountLayout(session, desktop, mobile, dialogs.confirmLeaveEditor);
 
-  const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, auth.show, byId('editor-actions'), () => local);
+  const footers = mountWebFooters([byId('sidebar'), byId('nav-mobile')], session, showSignIn, byId('editor-actions'), () => local);
 
   async function openLibrary(puter: Puter, isMock = false): Promise<void> {
     const vault = new Vault(puter);
     await vault.ensure();
     const items = await vault.list();
+    if (disconnected) throw Error('identity');
     session.enterLibrary(vault, items);
     footers.showAccount(puter, isMock);
 

@@ -264,7 +264,13 @@ async function run(authorize: boolean, gesture = false) {
       const actual = await accountKey(sdk.appID,key);
       control.signal.throwIfAborted();
       if (actual !== expectedOwner) {
-        reselect = true;
+        // Never retain a newly granted session for the wrong account.
+        if (gesture && manual) {
+          await sdk.auth.signOut();
+          control.signal.throwIfAborted();
+          if (sdk.auth.isSignedIn()) throw Error('identity');
+        }
+        reselect = sdk.auth.isSignedIn();
         reset();
         abortWorker(true);
         status.textContent=t('笔记与浏览器的 Puter 账号不同。请切换到浏览器已连接的账号。','Choose the same Puter account as the browser.');
@@ -441,6 +447,17 @@ scan.onclick = () => {
   connect.hidden = true;
   if (delivered && !w.NoteDigest && document.visibilityState === 'visible') window.close();
 };
+window.addEventListener('sl-puter-disconnected', () => {
+  cancel();
+  reset();
+  connect.disabled = true;
+  scan.disabled = true;
+  status.textContent = t('账号已断开，请关闭此页。','Disconnected. Close this page.');
+  if (manual && !delivered) {
+    const w=window as any;
+    (w.NoteDigest ?? w.__slBridge ?? w.chrome?.webview)?.postMessage('note-cancel:'+ticket);
+  }
+});
 window.addEventListener('pagehide', () => {
   cancel();
   reset();

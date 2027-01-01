@@ -94,6 +94,13 @@ export function mountWebFooters(
       footer.signInIcon.toggleAttribute('hidden', !!source || account !== null);
     }
   }
+  window.addEventListener('sl-puter-disconnected', () => {
+    if (library?.() || !account || account.isMock) return;
+    account = null;
+    closeMenus();
+    session.disconnectCloud();
+    paintAccounts();
+  });
   paintAccounts();
   onLocaleChange(() => {
     closeMenus();
