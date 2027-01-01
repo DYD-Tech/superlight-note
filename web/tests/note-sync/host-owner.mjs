@@ -8,8 +8,9 @@ const js=buildSync({entryPoints:['src/preview-page.ts'],bundle:true,write:false,
 const appID='app-8c6d7fc1-3451-45c0-ad35-09ca972a6dba'
 const owner=createHash('sha256').update([appID,'selected','notes/'].join('\n')).digest('hex')
 const id='11111111-1111-4111-8111-111111111111'
-for(const scenario of ['old','auto','ready','login','cancel','desktop']){
-  const auto=scenario==='auto'
+for(const scenario of ['old','auto','ready','login','cancel','desktop','quiet','missing','wrong','network','expired','reconnect','denied']){
+  const comparing=['quiet','missing','wrong','network','expired','denied'].includes(scenario)
+  const auto=comparing||scenario==='auto'
   const nodes={},calls=[],messages=[]
   const node=()=>({
     showModal(){
@@ -20,16 +21,31 @@ for(const scenario of ['old','auto','ready','login','cancel','desktop']){
     hasAttribute:()=>true,replaceChildren(){},append(){},after(){},setAttribute(){},removeAttribute(){},addEventListener(){}
   })
   const document={body:node(),documentElement:node(),querySelector:q=>nodes[q]??=node(),createElement:node,getElementById:q=>q==='preview'?node():nodes[q]}
-  let uuid=['desktop','ready'].includes(scenario)?'selected':['login','cancel'].includes(scenario)?'':'old'
-  const sdk={appID,auth:{isSignedIn:()=>!!uuid,async getUser(){return {uuid,username:'same-display-name'}},
+  let uuid=['desktop','ready','quiet','network','expired','reconnect','denied'].includes(scenario)?'selected':['login','cancel','missing'].includes(scenario)?'':'old'
+  const sdk={appID,auth:{isSignedIn:()=>!!uuid,async getUser(){if(scenario==='network')throw Error('offline');if(scenario==='expired'||(scenario==='reconnect'&&!calls.length))throw {code:'invalid_token'};return {uuid,username:'same-display-name'}},
     async signOut(){uuid='';calls.push('out')},async signIn(){uuid='selected';calls.push('in')}},
-    fs:{async readdir(){calls.push('read');return []}}}
+    fs:{async readdir(){calls.push('read');if(scenario==='denied')throw {code:'unauthorized'};return []}}}
   const window={puter:sdk,addEventListener(){},NoteDigest:{postMessage:m=>messages.push(m)}}
   if(scenario==='desktop'){window.chrome={webview:window.NoteDigest};delete window.NoteDigest}
   window.parent=window.top=window
-  const location={search:'?host=browser&lang=en'+(auto?'&auto=1':''),hash:'#'+id+(auto?'.':'!')+owner}
+  const location={search:'?host=browser&lang=en'+(comparing?'&auto=1&compare=1':auto?'&auto=1':''),hash:'#'+id+(auto?'.':'!')+owner}
   runInNewContext(js,{document,window,parent:window,navigator:{language:'en'},location,URLSearchParams,crypto,AbortController,TextEncoder,TextDecoder,setTimeout,clearTimeout,Option:class{}})
   const until=async f=>{for(let i=0;i<100&&!f();i++)await wait(10);assert.ok(f(),nodes['#status'].textContent)}
+  if(scenario==='reconnect'){
+    await until(()=>!nodes['#connect'].disabled)
+    assert.deepEqual(calls,[])
+    nodes['#connect'].onclick()
+    await until(()=>messages.length>0)
+    assert.deepEqual(calls,['out','in','read'])
+    continue
+  }
+  if(comparing){
+    await until(()=>messages.length>0)
+    assert.deepEqual(calls,['quiet','denied'].includes(scenario)?['read']:[])
+    if(scenario==='quiet')assert.ok(messages[0].startsWith('note-compare-digest:'+id+':'+owner+':'))
+    else assert.deepEqual(messages,[(['network','denied'].includes(scenario)?'note-auto-abort:':'note-auth-needed:')+id])
+    continue
+  }
   if(['ready','desktop'].includes(scenario)){
     await until(()=>messages.length>0)
     assert.deepEqual(calls,['read'])

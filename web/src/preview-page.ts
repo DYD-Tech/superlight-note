@@ -20,6 +20,7 @@ const batch=first && route.get('host')==='browser' && /^#batch-[a-f0-9-]{36}$/.t
 const device = first && route.get('host') !== 'browser' && route.get('local') === 'device';
 const automatic=first && route.get('host')==='browser' && route.get('auto')==='1'
   ? /^#([a-f0-9-]{36})[.]([a-f0-9]{64})$/.exec(location.hash) : null;
+const comparing = !!automatic && route.get('compare') === '1';
 const hosted = first && route.get('host') === 'browser';
 const manual = hosted && !batch && !automatic ? /^#([a-f0-9-]{36})(?:!([a-f0-9]{64}))?$/.exec(location.hash) : null;
 const ticket = automatic?.[1] ?? manual?.[1] ?? '';
@@ -30,10 +31,10 @@ async function accountKey(app: string | undefined, uuid: string) {
   const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode([app,uuid,'notes/'].join('\n')));
   return Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('');
 }
-function abortWorker(){
+function abortWorker(needsAuth = false){
   if(!automatic||window.top!==window)return;
   const w=window as any;
-  (w.NoteDigest??w.chrome?.webview)?.postMessage('note-auto-abort:'+ticket);
+  (w.NoteDigest??w.chrome?.webview)?.postMessage((comparing && needsAuth ? 'note-auth-needed:' : 'note-auto-abort:')+ticket);
 }
 const title = first ? t('笔记同步', 'Note sync') : t('笔记迁移预览', 'Note migration preview');
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
@@ -231,13 +232,14 @@ async function run(authorize: boolean, gesture = false) {
   clear();
   const control = new AbortController();
   active = control;
+  let checkingAccount = false;
   busy(true);
   try {
     if (!sdk) {
       const loaded = await loadPuter();
       control.signal.throwIfAborted();
       sdk = loaded;
-      if (!sdk.auth.isSignedIn() && !gesture) return abortWorker();
+      if (!sdk.auth.isSignedIn() && !gesture) return abortWorker(true);
     }
     if (reselect && gesture) {
       await sdk.auth.signOut();
@@ -254,7 +256,9 @@ async function run(authorize: boolean, gesture = false) {
     const api = inspection(sdk, control.signal, (n) => {
       if (active === control) status.textContent = t('正在读取 · ', 'Reading · ') + n;
     });
+    checkingAccount = true;
     const { name, key } = await api.who();
+    checkingAccount = false;
     control.signal.throwIfAborted();
     if (expectedOwner) {
       const actual = await accountKey(sdk.appID,key);
@@ -262,7 +266,7 @@ async function run(authorize: boolean, gesture = false) {
       if (actual !== expectedOwner) {
         reselect = true;
         reset();
-        abortWorker();
+        abortWorker(true);
         status.textContent=t('笔记与浏览器的 Puter 账号不同。请切换到浏览器已连接的账号。','Choose the same Puter account as the browser.');
         connect.textContent=t('切换账号','Switch account');
         return;
@@ -289,7 +293,7 @@ async function run(authorize: boolean, gesture = false) {
         if (ticket) {
           const account = await accountKey(sdk.appID,owner);
           if (automatic && automatic[2]!==account) throw Error('identity');
-          const rows = await api.firstPreview([],undefined,automatic?'native':undefined);
+          const rows = await api.firstPreview([],undefined,automatic && !comparing?'native':undefined);
           const user = await sdk.auth.getUser() as {uuid?:string};
           if (!user.uuid || user.uuid !== owner) throw Error('identity');
           type DigestPort = {postMessage:(s:string)=>void};
@@ -299,7 +303,7 @@ async function run(authorize: boolean, gesture = false) {
           const data = encodeURIComponent(JSON.stringify([name,rows.map(r=>[r.path,r.hash,r.issue || ''])]));
           if(data.length>4000000) throw Error('budget');
           control.signal.throwIfAborted();
-          port.postMessage('note-digest:'+ticket+':'+account+':'+data);
+          port.postMessage((comparing?'note-compare-digest:':'note-digest:')+ticket+':'+account+':'+data);
           delivered = true;
           if (manual) scan.textContent = t('返回笔记','Return to notes');
           status.textContent = t('请返回笔记查看比较结果。','Return to notes to review the comparison.');
@@ -379,8 +383,16 @@ async function run(authorize: boolean, gesture = false) {
   } catch (e) {
     if (control.signal.aborted) return;
     const failure = e as { code?: string; error?: string; message?: string };
-    abortWorker();
     const code = typeof e === 'string' ? e : (failure?.error ?? failure?.code ?? failure?.message);
+    // A file permission or transport error must never start a sign-in flow.
+    const expired = checkingAccount && ['token_invalid','invalid_token','token_expired','unauthorized'].includes(code ?? '');
+    abortWorker(!!sdk && (!sdk.auth.isSignedIn() || expired));
+    if (manual && expired) {
+      reselect = true;
+      reset();
+      status.textContent = t('授权已失效，请重新连接 Puter。','Authorization expired. Reconnect to Puter.');
+      return;
+    }
     if (code === 'identity' || !sdk?.auth.isSignedIn()) reset();
     if (manual && sdk?.auth.isSignedIn()) connect.textContent = t('重试','Retry');
     status.textContent =

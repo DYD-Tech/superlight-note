@@ -5,7 +5,8 @@ import { runInNewContext } from 'node:vm'
 // Synthetic native bridge. Never launches a browser or touches a real library.
 const window=new EventTarget(), document=new EventTarget(), storage=new Map(), sent=[]
 const navigator={onLine:true,locks:{request:async(_,opts,f)=>f({})}}
-let dialog, ticket
+let dialog, ticket, expire
+const opened=[]
 const node=()=>({focus(){document.activeElement=this},style:{},setAttribute(){},append(){},prepend(){},remove(){},showModal(){},close(){this.onclose()},click(){if(!this.disabled)this.onclick()}})
 document.createElement=tag=>{
   const el=node()
@@ -21,7 +22,7 @@ document.createTextNode=text=>text
 document.body=node()
 const context={window,document,navigator,crypto,Event,AbortController,TextEncoder,
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
-  setTimeout:()=>1,clearTimeout(){}}
+  setTimeout:(fn,ms)=>{if(ms===120000)expire=fn;return 1},clearTimeout(){}}
 for(const file of ['auto-sync','sync-target'])runInNewContext(readFileSync(new URL('../../src/'+file+'.js',import.meta.url),'utf8'),context)
 const target=window.noteTarget, auto=window.slNoteAuto
 const send=m=>sent.push(m)
@@ -31,7 +32,8 @@ const cloud=encode(['sample',[['sample.md',h,'']]])
 target.background(send,()=>true)
 async function start(mode,active=dav,username='sample'){
   sent.length=0
-  await target.show(true,send,id=>ticket=id,mode,username)
+  opened.length=0
+  await target.show(true,send,id=>opened.push(id),mode,username)
   const heading=dialog.firstChild.children[0]
   assert.equal(heading.tabIndex,-1)
   assert.equal(heading.autofocus,true)
@@ -43,11 +45,43 @@ async function start(mode,active=dav,username='sample'){
   assert.equal(document.activeElement,dialog.buttons[0])
   const id=sent[0].split(':')[1]
   target.receive(id+':state|1|'+active+'|off|vault')
+  assert.deepEqual(opened,[])
   if(mode==='dav')ticket=sent.at(-1).split(':')[1]
+  else {
+    assert.match(sent.at(-1),/^note-auto:compare-[a-f0-9-]{36}$/)
+    ticket=sent.at(-1).slice('note-auto:compare-'.length)
+  }
   return dialog.buttons
 }
 const bind=()=>sent.some(m=>m.startsWith('note-first-bind:'))
 const preview=()=>target.receive(ticket+':ready|'+puter+'|'+note+'|'+cloud)
+for(const mobile of [false,true]){
+  if(mobile){window.NoteBatch={postMessage:send};window.SuperlightNotes={}}
+  else window.chrome={webview:{}}
+  for(const result of ['auth','error','timeout','close','ready']){
+    const [back,go]=await start('puter')
+    assert.equal(sent.includes('note-first-local:'+ticket),!mobile)
+    const late=expire
+    if(result==='close')back.click()
+    else if(result==='timeout')expire()
+    else if(result==='ready')preview()
+    else target.receive(ticket+':'+result)
+    assert.equal(sent.filter(m=>m==='note-auto:stop').length,1)
+    target.receive(ticket+':auth')
+    late()
+    assert.equal(opened.length,result==='auth'?1:0)
+    if(result==='auth'){
+      assert.notEqual(opened[0],ticket)
+      target.receive(opened[0]+':cancelled')
+    }else if(result!=='close'){
+      if(result==='ready')assert.equal(go.textContent,'开启同步')
+      else assert.equal(go.textContent,'重试')
+      back.click()
+    }
+    assert.ok(!bind()&&!sent.some(m=>m.includes('grant:')))
+  }
+  delete window.NoteBatch;delete window.SuperlightNotes;delete window.chrome
+}
 for(const mode of ['cancel','error','wrong-account','stale','ok']){
   const [cancel,go]=await start('puter',dav,mode==='wrong-account'?'other':'sample')
   if(mode==='error')target.receive(ticket+':error')

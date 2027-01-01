@@ -173,7 +173,25 @@ window.noteTarget = (() => {
     const warning = document.createElement('p')
     warning.className='note-dialog-copy'
     body.append(warning)
+    let comparing, deadline
+    function finishComparison() {
+      if(!comparing)return
+      comparing=null
+      clearTimeout(deadline)
+      worker('stop')
+    }
+    function startPuter(request,background) {
+      if(window.chrome?.webview && !window.SuperlightNotes) send('note-first-local:'+request)
+      if(id!==request)return
+      if(!background)return openCloud(request)
+      comparing=request
+      deadline=setTimeout(()=>{
+        if(comparing===request)current?.receive(request+':error')
+      },120000)
+      worker('compare-'+request)
+    }
     function stop() {
+      finishComparison()
       binding=false
       close.disabled=false
       compared = approvedItems = null
@@ -236,8 +254,8 @@ window.noteTarget = (() => {
       disableAction()
       status.textContent = t('正在比较…','Comparing…')
       if (service==='puter') {
-        if(window.chrome?.webview && !window.SuperlightNotes) send('note-first-local:'+id)
-        openCloud(id)
+        if(enabling && window.SuperlightNotes && !window.NoteBatch)return current.receive(id+':error')
+        startPuter(id,enabling)
       } else send('note-first-start:'+id)
     }
     current = {
@@ -312,13 +330,23 @@ window.noteTarget = (() => {
           }
           return
         }
-        if (!id || job !== id) return
+        if (!id || job !== id || dialog.open===false) return
+        if(payload==='auth' && comparing===job){
+          stop()
+          id=crypto.randomUUID()
+          disableAction()
+          status.textContent=t('请授权极轻笔记访问当前 Puter 账号。','Authorize Notes for the connected Puter account.')
+          startPuter(id,false)
+          return
+        }
         if (payload==='cancelled' && !binding)return dialog.close()
         if (binding && payload!=='error')return
         if (payload === 'wait') {
-          timer = setTimeout(() => send('note-first-poll:'+id), 350)
+          clearTimeout(timer)
+          timer = setTimeout(() => { if(id===job)send('note-first-poll:'+job) }, 350)
           return
         }
+        finishComparison()
         clearTimeout(timer)
         go.disabled=false
         status.textContent = t('未能完整比较。请检查 WebDAV 设置、目录权限和网络后重试。','Comparison incomplete. Check WebDAV, permissions and network.')
