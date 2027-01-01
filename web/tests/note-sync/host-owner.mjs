@@ -11,8 +11,15 @@ const id='11111111-1111-4111-8111-111111111111'
 for(const scenario of ['old','auto','ready','login','cancel','desktop']){
   const auto=scenario==='auto'
   const nodes={},calls=[],messages=[]
-  const node=()=>({showModal(){},hasAttribute:()=>true,replaceChildren(){},append(){},after(){},setAttribute(){},removeAttribute(){},addEventListener(){}})
-  const document={body:node(),documentElement:node(),querySelector:q=>nodes[q]??=node(),createElement:node,getElementById:q=>q==='preview'?node():null}
+  const node=()=>({
+    showModal(){
+      assert.equal(nodes['sync-heading']?.autofocus,true)
+      assert.equal(nodes['sync-heading']?.tabIndex,-1)
+    },
+    set id(value){nodes[value]=this},
+    hasAttribute:()=>true,replaceChildren(){},append(){},after(){},setAttribute(){},removeAttribute(){},addEventListener(){}
+  })
+  const document={body:node(),documentElement:node(),querySelector:q=>nodes[q]??=node(),createElement:node,getElementById:q=>q==='preview'?node():nodes[q]}
   let uuid=['desktop','ready'].includes(scenario)?'selected':['login','cancel'].includes(scenario)?'':'old'
   const sdk={appID,auth:{isSignedIn:()=>!!uuid,async getUser(){return {uuid,username:'same-display-name'}},
     async signOut(){uuid='';calls.push('out')},async signIn(){uuid='selected';calls.push('in')}},

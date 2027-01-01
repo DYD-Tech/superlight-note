@@ -117,12 +117,29 @@ window.noteTarget = (() => {
     body.style.overflow = 'auto'
     const [title, info, status] = body.children
     const [close, go] = dialog.querySelectorAll('button')
+    title.tabIndex = -1
+    title.autofocus = true
+    // This standalone host script has two actions. Never tab into browser chrome
+    // while one or both are disabled by the asynchronous comparison.
+    dialog.onkeydown = event => {
+      if(event.key!=='Tab' || event.defaultPrevented)return
+      event.preventDefault()
+      const enabled=[close,go].filter(button=>!button.disabled)
+      const next=enabled.find(button=>button!==document.activeElement)
+      const target=enabled.includes(document.activeElement) ? (next || document.activeElement)
+        : enabled[event.shiftKey ? enabled.length-1 : 0] || title
+      target.focus({preventScroll:true})
+    }
+    function disableAction() {
+      if(document.activeElement===go)title.focus({preventScroll:true})
+      go.disabled=true
+    }
     let binding=false
     dialog.oncancel=e=>{if(binding)e.preventDefault()}
     info.textContent = t('正在读取同步目标…','Reading target…')
     title.textContent = (service==='dav'?'WebDAV':'Puter') + t(' 笔记同步',' note sync')
     let compared, approvedItems
-    go.disabled=true
+    disableAction()
     go.textContent=t('比较','Compare')
     close.textContent = enabling ? t('取消','Cancel') : t('关闭','Close')
     close.onclick = () => dialog.close()
@@ -134,7 +151,7 @@ window.noteTarget = (() => {
     const worker = value => window.NoteBatch ? window.NoteBatch.postMessage('note-auto:'+value) : send('note-auto:'+value)
     function beginTransfer(){
       batch=crypto.randomUUID()
-      go.disabled=true
+      disableAction()
       close.textContent=t('取消','Cancel')
       status.textContent=t('正在同步…','Syncing…')
       const data={generation:Number(revision),account:live.slice(6),items:transfer}
@@ -206,7 +223,7 @@ window.noteTarget = (() => {
             return
           }
         }
-        go.disabled=true
+        disableAction()
         binding=true
         close.disabled=true
         send('note-first-bind:'+id+'|'+revision+'|'+candidate)
@@ -216,7 +233,7 @@ window.noteTarget = (() => {
       info.textContent=t('比较本地和云端笔记，不修改文件。','Compare local and cloud notes without making changes.')
       warning.textContent=''
       id = crypto.randomUUID()
-      go.disabled = true
+      disableAction()
       status.textContent = t('正在比较…','Comparing…')
       if (service==='puter') {
         if(window.chrome?.webview && !window.SuperlightNotes) send('note-first-local:'+id)
@@ -264,7 +281,7 @@ window.noteTarget = (() => {
           if(job!==stateId && (!binding || active!==candidate || root!==library)){
             stop()
             status.textContent=t('同步目标已变化，请重新打开设置。','Target changed. Reopen Settings.')
-            go.disabled=true
+            disableAction()
             return
           }
           root=library

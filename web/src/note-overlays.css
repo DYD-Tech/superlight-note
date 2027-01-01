@@ -170,8 +170,8 @@ dialog.note-dialog::backdrop { background: transparent; }
   pointer-events: none;
   box-sizing: border-box;
 }
-/* A static title is the initial reading position only for the automatic sign-in. */
-#sign-in-title[tabindex="-1"]:focus { outline: none; }
+/* Automatic dialogs start on a static heading. Tab still highlights each action. */
+.note-dialog-title[tabindex="-1"]:focus { outline: none; }
 .note-panel .note-dialog-actions :is(.primary, .note-primary) { color: var(--note-panel-accent); }
 .note-panel :is(.note-dialog-actions, .note-menu-actions) button.danger,
 .note-panel.note-menu-actions button.danger { color: var(--note-panel-danger); }

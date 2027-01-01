@@ -2,6 +2,7 @@ import { offerImport } from './import-panel';
 import './style.css';
 import './preview.css';
 import './note-overlays.css';
+import { containDialogTab } from './dialog-focus';
 import { loadPuter, type Puter } from './puter';
 import { APP, inspection, manifestDigest, classify, type Row } from './puter-sync/preview';
 const zh = (new URLSearchParams(location.search).get('lang') || navigator.language).startsWith('zh');
@@ -78,6 +79,8 @@ if (manual) {
   body.className = 'note-dialog-body';
   heading.className = 'note-dialog-title';
   heading.id = 'sync-heading';
+  heading.tabIndex = -1;
+  heading.autofocus = true;
   heading.textContent = t('Puter 笔记同步','Puter note sync');
   status.className = 'note-dialog-copy status';
   body.append(heading, status);
@@ -89,6 +92,7 @@ if (manual) {
   actions.append(scan,connect);
   dialog.append(body,actions);
   document.body.append(dialog);
+  containDialogTab(dialog);
   dialog.showModal();
   dialog.oncancel = event => { event.preventDefault(); scan.click(); };
 }
@@ -195,6 +199,7 @@ for (const [trigger, input] of [
 select.onchange = clear;
 let delivered = false;
 function busy(value: boolean) {
+  if (manual && value && document.activeElement === connect) document.getElementById('sync-heading')?.focus({preventScroll:true});
   for (const el of [connect, select, button('#clear'), button('#file'), button('#folder')])
     el.disabled = value;
   if (manual) {

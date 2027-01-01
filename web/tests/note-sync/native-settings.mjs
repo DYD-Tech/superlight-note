@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 const window=new EventTarget(), document=new EventTarget(), storage=new Map(), sent=[]
 const navigator={onLine:true,locks:{request:async(_,opts,f)=>f({})}}
 let dialog, ticket
-const node=()=>({style:{},setAttribute(){},append(){},prepend(){},remove(){},showModal(){},close(){this.onclose()},click(){if(!this.disabled)this.onclick()}})
+const node=()=>({focus(){document.activeElement=this},style:{},setAttribute(){},append(){},prepend(){},remove(){},showModal(){},close(){this.onclose()},click(){if(!this.disabled)this.onclick()}})
 document.createElement=tag=>{
   const el=node()
   if(tag==='dialog'){
@@ -32,6 +32,15 @@ target.background(send,()=>true)
 async function start(mode,active=dav,username='sample'){
   sent.length=0
   await target.show(true,send,id=>ticket=id,mode,username)
+  const heading=dialog.firstChild.children[0]
+  assert.equal(heading.tabIndex,-1)
+  assert.equal(heading.autofocus,true)
+  const tab=shiftKey=>dialog.onkeydown({key:'Tab',shiftKey,preventDefault(){}})
+  heading.focus()
+  tab(false)
+  assert.equal(document.activeElement,dialog.buttons[0])
+  tab(true)
+  assert.equal(document.activeElement,dialog.buttons[0])
   const id=sent[0].split(':')[1]
   target.receive(id+':state|1|'+active+'|off|vault')
   if(mode==='dav')ticket=sent.at(-1).split(':')[1]
@@ -44,10 +53,15 @@ for(const mode of ['cancel','error','wrong-account','stale','ok']){
   if(mode==='error')target.receive(ticket+':error')
   else preview()
   assert.ok(!bind())
-  if(mode==='ok')assert.equal(go.textContent,'开启同步')
+  if(mode==='ok'){
+    assert.equal(go.textContent,'开启同步')
+    dialog.onkeydown({key:'Tab',shiftKey:true,preventDefault(){}})
+    assert.equal(document.activeElement,go)
+  }
   if(mode!=='cancel')go.click()
   if(mode==='stale'||mode==='ok'){
     assert.ok(bind())
+    if(mode==='ok')assert.equal(document.activeElement,dialog.firstChild.children[0])
     assert.equal(auto.read(),null)
     target.receive(ticket+(mode==='ok'?':state|2|'+puter+'|'+dav+'|vault':':error'))
   }else assert.ok(!bind())
